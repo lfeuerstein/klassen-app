@@ -78,7 +78,7 @@
   <span id="heuteZahl"></span>
   <span class="legende"><span class="lp da">●</span> anwesend · <span class="lp spaet">●</span> zeitweise weg ·<span class="lp weg">●</span> fehlt · <span class="lh">✓</span> heute bewertet</span>
   <span id="sicherungHinweis"></span>
-  <span class="rechts"><span id="fotoStand" class="warn"></span><span id="speicherOrt">Daten liegen nur auf diesem Gerät</span><span id="stand" class="leise"></span></span>
+  <span class="rechts"><span id="fotoStand" class="warn"></span><span id="speicherOrt">Daten liegen nur auf diesem Gerät</span><span id="stand" class="leise"></span><a id="neueFassung" href="" hidden>Neue Fassung – jetzt laden</a></span>
 </footer>
 
 <!-- Mehr … -->
@@ -93,12 +93,17 @@
     <button data-aktion="klassen">Klassen und Schüler verwalten …</button>
     <button data-aktion="kriterien">Kriterien der Projektkompetenz …</button>
     <label class="schalter"><input type="checkbox" id="nurVorname"> Auf den Karten nur den Vornamen zeigen (doppelte Vornamen rot)</label>
+    <label class="schalter nur-moodle"><input type="checkbox" id="offlineAn"> Auf diesem Gerät auch ohne Internet nutzen (Daten und Fotos bleiben hier gespeichert; Ausschalten löscht sie hier)</label>
+    <div id="offlineInfo" class="leise nur-moodle" hidden></div>
     <button data-aktion="sichern" class="nicht-moodle">Sicherung speichern (alle Klassen, Fotos und Bewertungen)</button>
     <button data-aktion="laden" class="nicht-moodle">Sicherung laden …</button>
     <button data-aktion="beispiel">Beispielklasse mit erfundenen Namen anlegen</button>
     <div class="anleitung nur-moodle"><b>Diese Fassung liegt in Moodle.</b> Alle Daten und Fotos speichert sie in deinen „Meine Dateien“ im Ordner
       „klassen-app“ – nur du siehst sie. iPad und Notebook zeigen dasselbe. Auf dem iPad: diese Seite in Safari öffnen, Teilen › „Zum Home-Bildschirm“;
-      beim ersten Start dort einmal bei Moodle anmelden.</div>
+      beim ersten Start dort einmal bei Moodle anmelden.<br><b>Ohne Internet:</b> die App vom Home-Bildschirm starten, hier den Schalter „auch ohne Internet nutzen“
+      einschalten und warten, bis unten „offline bereit ✓“ steht. Danach immer über dasselbe Symbol starten (der Weg über den Moodle-Kurs geht nur mit Internet).
+      Eingaben bleiben auf dem Gerät, bis sie in Moodle sind; Änderungen von iPad und Notebook werden zusammengeführt. Das Symbol nicht löschen, solange unten
+      „noch nicht in Moodle“ steht.</div>
     <div class="anleitung nicht-moodle"><b>Als App auf dem iPad ablegen:</b>
       <ol><li>Diese Seite in Safari öffnen.</li><li>Auf „Teilen“ tippen (Kästchen mit Pfeil nach oben).</li><li>„Zum Home-Bildschirm“ wählen, dann „Hinzufügen“.</li></ol>
       <div class="leise" style="margin-top:6px">Danach immer über das Symbol auf dem Home-Bildschirm starten. Löschst du das Symbol, sind auch die Daten weg – vorher eine Sicherung speichern.</div>
@@ -320,6 +325,7 @@
 </dialog>
 
 <input type="file" id="sicherungDatei" accept=".json,application/json" class="versteckt">
+<script src="abgleich.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-11-28.34';
+  const STAND = '2026-11-29.35';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -12,21 +12,27 @@
   const $ = (id) => document.getElementById(id);
 
   // ---------- Speicher auf dem Gerät ----------
-  const DB = (() => {
+  const speicher = (name, stores) => {
     let offen = null;
     const oeffne = () => offen || (offen = new Promise((ok, nein) => {
-      const r = indexedDB.open('klassen-app', 1);
-      r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('fotos'); };
-      r.onsuccess = () => ok(r.result);
-      r.onerror = () => nein(r.error || new Error('Speicher nicht verfügbar'));
+      const r = indexedDB.open(name, 1);
+      r.onupgradeneeded = () => { for (const s of stores) r.result.createObjectStore(s); };
+      r.onsuccess = () => { r.result.onclose = () => { offen = null; }; ok(r.result); };
+      r.onerror = () => { offen = null; nein(r.error || new Error('Speicher nicht verfügbar')); };
     }));
-    const tx = async (store, art, f) => {
-      const db = await oeffne();
-      return new Promise((ok, nein) => {
-        const t = db.transaction(store, art); const erg = f(t.objectStore(store));
-        t.oncomplete = () => ok(typeof erg === 'function' ? erg() : erg && 'result' in erg ? erg.result : undefined);
-        t.onerror = () => nein(t.error); t.onabort = () => nein(t.error || new Error('abgebrochen'));
-      });
+    // Safari kappt die Verbindung manchmal, wenn die App im Hintergrund war → einmal neu öffnen und wiederholen
+    const tx = async (store, art, f, nochmal = true) => {
+      try {
+        const db = await oeffne();
+        return await new Promise((ok, nein) => {
+          const t = db.transaction(store, art); const erg = f(t.objectStore(store));
+          t.oncomplete = () => ok(typeof erg === 'function' ? erg() : erg && 'result' in erg ? erg.result : undefined);
+          t.onerror = () => nein(t.error); t.onabort = () => nein(t.error || new Error('abgebrochen'));
+        });
+      } catch (e) {
+        if (nochmal && e && /InvalidState|Unknown/.test(e.name)) { offen = null; return tx(store, art, f, false); }
+        throw e;
+      }
     };
     return {
       lies: (store, key) => tx(store, 'readonly', (s) => s.get(key)),
@@ -34,8 +40,13 @@
       loesch: (store, key) => tx(store, 'readwrite', (s) => s.delete(key)),
       leeren: (store) => tx(store, 'readwrite', (s) => s.clear()),
       alle: (store) => tx(store, 'readonly', (s) => { const k = s.getAllKeys(), w = s.getAll(); return () => k.result.map((x, i) => [x, w.result[i]]); }),
+      schluessel: (store) => tx(store, 'readonly', (s) => s.getAllKeys()),
+      schreibAlle: (store, paare) => tx(store, 'readwrite', (s) => { for (const [k, w] of paare) s.put(w, k); }), // zusammen oder gar nicht
+      loeschAlle: (store, keys) => tx(store, 'readwrite', (s) => { for (const k of keys) s.delete(k); }),
     };
-  })();
+  };
+  const DB = speicher('klassen-app', ['kv', 'fotos']);
+  const OFF = speicher('klassen-app-offline', ['kv', 'fotos', 'originale']); // nur bei eingeschaltetem Offline-Betrieb in Moodle
 
   const grundKriterien = () => [
     { id: 'k1', name: 'Selbstständigkeit', gewicht: 1 }, { id: 'k2', name: 'Teamarbeit', gewicht: 1 },
@@ -355,7 +366,7 @@
   function bildFuellen(b, s) {
     const f = fotos.get(s.id) || s.profilbild;
     const buchstaben = () => { b.textContent = kuerzel(s.name); b.style.background = farbe(s.name); };
-    if (!f || MO.fotoOffen.has(s.id)) { buchstaben(); return; } // noch nicht im Arbeitsspeicher: fotosHolen setzt es gleich ein (sonst lüde jedes Foto doppelt)
+    if (!f || (!istBild(f) && MO.fotoOffen.has(s.id))) { buchstaben(); return; } // noch nicht im Arbeitsspeicher: fotosHolen setzt es gleich ein (sonst lüde jedes Foto doppelt)
     const i = new Image(); i.alt = ''; i.onerror = () => { if (i.parentNode === b) buchstaben(); };
     i.src = f; b.replaceChildren(i); b.style.background = 'var(--linie)';
   }
@@ -1320,6 +1331,10 @@
     try { const d = await DB.lies('fotos', 'o:' + id); if (d) return d; } catch (e) { /* weiter in Moodle */ }
     if (IN_MOODLE) {
       const u = MO.adresse(ORIG_ORDNER, id + '.jpg') + '?v=' + MO.rev;
+      if (MO.origAuftraege.has(id) && !MO.origAuftraege.get(id)) return null; // gerade entfernt, noch nicht gesendet
+      if (offlineAn() && (MO.origVer.get(id) || '').split(':')[0] === String((st.fotoV || {})['o:' + id] || 0)) { // liegt auf dem Gerät, in der aktuellen Fassung
+        try { const d = await OFF.lies('originale', id); if (d) return d; } catch (e) { /* weiter in Moodle */ }
+      }
       let r = null; try { r = await mitFrist(15000, (signal) => fetch(u, { credentials: 'same-origin', signal })); } catch (e) { /* nicht erreichbar */ }
       if (r && r.status === 404) return null;
       if (r && r.ok && !/^text\//i.test(r.headers.get('content-type') || '')) return u; // Text = Anmeldeseite statt Bild
@@ -1329,7 +1344,7 @@
   }
   function originalMerken(id, daten) { // daten = data-URL, null = löschen
     if (daten) DB.schreib('fotos', 'o:' + id, daten).catch(() => {}); else DB.loesch('fotos', 'o:' + id).catch(() => {});
-    if (IN_MOODLE) { MO.origAuftraege.set(id, daten); moodleMerken(true); }
+    if (IN_MOODLE) { bildGeaendert('o:' + id); MO.origOffen.delete(id); MO.origAuftraege.set(id, daten); moodleMerken(true); }
   }
   function fotoOeffnen(s) {
     foto.s = s; foto.img = null; foto.origNeu = false; foto.angefasst = false; $('fotoKopfInfo').textContent = '';
@@ -1511,7 +1526,8 @@
     if (!liste.length) { zeigeMeldung(hand ? 'Alle Fotos dieser Klasse sind von Hand eingepasst – nichts zu tun.' : 'In dieser Klasse gibt es noch keine Fotos.'); return; }
     if (!confirm(liste.length + ' Fotos der Klasse „' + d.name + '“ automatisch einpassen: der ganze Kopf, das Feld ausgefüllt.' + (hand ? '\n' + hand + ' von Hand eingepasste bleiben, wie sie sind.' : '') + '\n\nWeiter?')) return;
     let n = 0, ohne = 0, i = 0, abgebrochen = false;
-    for (const s of liste) {
+    MO.sperre++;
+    try { for (const s of liste) {
       zeigeMeldung('Fotos werden eingepasst … ' + (++i) + ' von ' + liste.length);
       let orig; try { orig = await originalLaden(s.id); } catch (e) { abgebrochen = true; break; } // ohne das Original nichts anfassen
       let img = null; try { img = await bildLaden(orig || fotos.get(s.id)); } catch (e) { ohne++; continue; }
@@ -1522,7 +1538,7 @@
       try { await DB.schreib('fotos', s.id, daten); } catch (e) { ohne++; continue; }
       if (!orig) originalMerken(s.id, originalVon(img));
       s.zuschnitt = z; fotos.set(s.id, daten); moodleFoto(s.id, daten); n++;
-    }
+    } } finally { MO.sperre--; }
     zeichne();
     zeigeMeldung(n + (n === 1 ? ' Foto' : ' Fotos') + ' automatisch eingepasst' + (ohne ? '; bei ' + ohne + ' kein Gesicht gefunden – bitte von Hand (Foto antippen)' : '') + '.'
       + (abgebrochen ? ' Abgebrochen: Die Originalfotos in Moodle sind gerade nicht erreichbar (kein Internet oder Anmeldung abgelaufen). Die übrigen Fotos sind unverändert.' : ''));
@@ -1691,7 +1707,8 @@
   // Daten und Fotos in „Meine Dateien“ › klassen-app/ (nur für ihn sichtbar), Klassen aus Moodle-Kursen, Noten direkt in einen
   // Bewertungsaspekt. Auf dem Gerät bleibt nur, was noch nicht gesendet ist. Die Wege sind am 27.11.2026 erprobt (03-Moodle.md).
   const MO = { sk: '', ctx: '', repo: '4', rev: 0, zuletzt: null, bereit: false, laeuft: false, nochmal: false, timer: null, fotoAuftraege: new Map(), origAuftraege: new Map(), kurse: null,
-    fotoOffen: new Map(), fotoHolt: false, fotoNochmal: false, fotoTimer: null }; // fotoOffen: id → Moodle-Adresse der Fotos, die noch nicht im Arbeitsspeicher liegen
+    fotoOffen: new Map(), origOffen: new Map(), fotoVer: new Map(), origVer: new Map(), fotoHolt: false, fotoNochmal: false, fotoTimer: null, // …Offen: noch zu holen, …Ver: vorhandene Version
+    konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', listeFehlt: true, vollstaendig: false, geraetFehlt: new Map() };
   const ORDNER = '/klassen-app/', FOTO_ORDNER = '/klassen-app/fotos/', ORIG_ORDNER = '/klassen-app/fotos/original/';
   MO.ajax = async (methodname, args, nochmal = true) => {
     try { return await MO.ajax1(methodname, args); } catch (e) {
@@ -1714,14 +1731,16 @@
   };
   // „Meine Dateien“ öffnen: liefert Sitzungsschlüssel, Benutzerkontext und einen frischen Entwurfsbereich mit allen vorhandenen Dateien
   MO.formular = async () => {
-    const r = await fetch('/user/files.php', { credentials: 'same-origin', cache: 'no-store' });
-    const html = await r.text();
+    const html = await mitFrist(30000, async (signal) => (await fetch('/user/files.php', { credentials: 'same-origin', cache: 'no-store', signal })).text());
     const sk = (html.match(/"sesskey":"([^"]+)"/) || [])[1];
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const feld = doc.querySelector('input[name="files_filemanager"]');
     if (!sk || !feld) throw new Error('anmelden');
     const js = [...doc.querySelectorAll('script')].map((s) => s.textContent).join('\n');
-    MO.sk = sk; MO.ctx = (js.match(/"context":\{"id":(\d+)/) || [])[1] || MO.ctx;
+    const ctx = (js.match(/"context":\{"id":(\d+)/) || [])[1];
+    if (!ctx) throw new Error('„Meine Dateien“ nicht gefunden');
+    if (MO.konto && MO.konto !== ctx) throw new Error('konto'); // 🔴 anderes Moodle-Konto: nichts laden, nichts senden (seit Stand .35)
+    MO.sk = sk; MO.ctx = MO.konto = ctx;
     MO.repo = (js.match(/"type":"upload"[^}]*?"id":"?(\d+)/) || [])[1] || MO.repo;
     return { doc, itemid: feld.value };
   };
@@ -1750,11 +1769,18 @@
     const erg = await MO.ajax('core_form_dynamic_form', { form: 'core_user\\form\\private_files', formdata: fd.toString() });
     if (!erg || !erg.submitted) throw new Error('Moodle hat „Meine Dateien“ nicht gespeichert');
   };
+  // Dateien eines Ordners in „Meine Dateien“: [{ name, groesse }]. 🔴 Eine unbrauchbare Antwort ist ein Fehler, keine leere Liste (sonst gälten alle Fotos als gelöscht).
   MO.liste = async (pfad) => {
     const f = await MO.formular(); const j = await MO.entwurf('list', { itemid: f.itemid, filepath: pfad });
-    return ((j && j.list) || []).filter((x) => x.type !== 'folder').map((x) => x.filename);
+    if (!j || !Array.isArray(j.list)) throw new Error('Dateiliste nicht lesbar');
+    return j.list.filter((x) => x.type !== 'folder').map((x) => ({ name: x.filename, groesse: x.size || 0 }));
   };
-  const speicherStand = (t) => { const e = $('speicherOrt'); if (e) e.textContent = t; };
+  // Anmelden über die eigene Adresse: Mit „?anmelden“ geht sie immer ins Netz (sw-moodle.js), Moodle verlangt die Anmeldung und sollte danach hierher zurückführen.
+  const anmeldeAdresse = () => location.pathname + '?anmelden=' + Date.now();
+  const speicherStand = (t, anmelden) => {
+    const e = $('speicherOrt'); if (!e) return; e.textContent = t;
+    if (anmelden) { const a = document.createElement('a'); a.href = anmeldeAdresse(); a.textContent = 'Jetzt anmelden'; e.append(' ', a); }
+  };
   // Warum antwortet Moodle nicht? 'offline' = nicht erreichbar, 'anmelden' = erreichbar, aber die Anmeldung ist abgelaufen (Moodle leitet dann zu SCHULE@BW um;
   // im Browser sieht das sonst genauso aus wie kein Internet), 'da' = beides in Ordnung, 'stoerung' = Moodle meldet einen Fehler.
   async function moodleLage() {
@@ -1763,150 +1789,313 @@
       return r.type === 'opaqueredirect' ? 'anmelden' : r.ok ? 'da' : 'stoerung';
     } catch (e) { return 'offline'; }
   }
-  const lageText = { offline: 'keine Verbindung zu Moodle', anmelden: 'Moodle-Anmeldung abgelaufen' };
+  const lageText = { offline: 'keine Verbindung zu Moodle', anmelden: 'Moodle-Anmeldung abgelaufen', konto: 'in Moodle ist ein anderes Konto angemeldet' };
   async function moodleDatenLesen() {
     // 🔴 Ohne Ordnernummer (Start ohne Verbindung) wäre die Adresse falsch, und „nicht gefunden“ sähe aus wie „noch nichts gespeichert“ → erst nachholen
     if (!MO.ctx) await MO.formular();
-    if (!MO.ctx) throw new Error('„Meine Dateien“ nicht gefunden');
-    const r = await fetch(MO.adresse(ORDNER, 'daten.json') + '?t=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
-    if (r.status === 404) return null;
-    const j = await r.json().catch(() => null);
-    if (!r.ok || !j || j.app !== 'klassen-app') throw new Error('daten.json ließ sich nicht lesen (' + r.status + ')');
-    return j;
+    const r = await mitFrist(20000, async (signal) => {
+      const a = await fetch(MO.adresse(ORDNER, 'daten.json') + '?t=' + Date.now(), { credentials: 'same-origin', cache: 'no-store', signal });
+      return { status: a.status, ok: a.ok, j: a.ok ? await a.json().catch(() => null) : null };
+    });
+    if (r.status === 404) { await MO.formular(); return null; } // 404 kommt auch, wenn inzwischen ein anderes Konto angemeldet ist → formular() prüft das
+    if (!r.ok || !r.j || r.j.app !== 'klassen-app') throw new Error('daten.json ließ sich nicht lesen (' + r.status + ')');
+    return r.j;
+  }
+
+  // ---------- Bilder: im Arbeitsspeicher, auf Wunsch auch auf dem Gerät ----------
+  // Seit Stand .34 holt die App alle Fotos beim Start einmal (vorher standen dort nur Moodle-Adressen, ohne Verbindung waren die Fotos weg). Seit Stand .35 liegen
+  // Fotos und Originale bei eingeschaltetem Offline-Betrieb auch auf dem Gerät. Version eines Bildes = Zähler aus den Daten (st.fotoV, Originale unter „o:<id>“)
+  // + Dateigröße in Moodle; nur geänderte Bilder werden neu geholt.
+  const istBild = (x) => typeof x === 'string' && x.startsWith('data:');
+  const bildVersion = (schluessel, groesse) => ((st.fotoV || {})[schluessel] || 0) + ':' + (groesse || 0);
+  const bildGeaendert = (schluessel) => { (st.fotoV = st.fotoV || {})[schluessel] = Date.now(); };
+  const alsDatenUrl = (blob) => new Promise((ok, nein) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = () => nein(l.error); l.readAsDataURL(blob); });
+  async function bildHolen(url) { // data-URL oder null (gibt es in Moodle nicht)
+    const erg = await mitFrist(20000, async (signal) => { const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal }); return { status: r.status, blob: r.ok ? await r.blob() : null }; });
+    if (erg.status === 404) return null;
+    const kopf = erg.blob ? new Uint8Array(await erg.blob.slice(0, 2).arrayBuffer()) : [];
+    if (kopf[0] !== 0xff || kopf[1] !== 0xd8) throw new Error('kein Foto'); // z. B. die Anmeldeseite
+    return alsDatenUrl(new Blob([erg.blob], { type: 'image/jpeg' }));
+  }
+  // Warteschlange abarbeiten, vier gleichzeitig; nach vier Fehlern in Folge ist Schluss. offen: id → { url, v }
+  async function schlangeHolen(offen, fertig) {
+    const warte = [...offen]; let hintereinander = 0;
+    const arbeiter = async () => {
+      while (warte.length && hintereinander < 4) {
+        const [id, e] = warte.shift(); if (offen.get(id) !== e) continue;
+        try {
+          const daten = await bildHolen(e.url); hintereinander = 0;
+          if (offen.get(id) !== e) continue; // inzwischen neu geladen, neu aufgenommen oder entfernt
+          offen.delete(id); if (daten) await fertig(id, e, daten);
+        } catch (x) { hintereinander++; }
+      }
+    };
+    await Promise.all([1, 2, 3, 4].map(arbeiter));
   }
   async function moodleFotosLaden() {
-    const namen = await MO.liste(FOTO_ORDNER); MO.fotoOffen.clear();
-    for (const n of namen) {
-      const id = n.replace(/\.jpg$/i, ''); if (MO.fotoAuftraege.has(id)) continue;
-      const url = MO.adresse(FOTO_ORDNER, n) + '?v=' + MO.rev;
-      fotos.set(id, url); MO.fotoOffen.set(id, url);
+    const dateien = await MO.liste(FOTO_ORDNER), da = new Set(); MO.fotoOffen.clear();
+    for (const x of dateien) {
+      const id = x.name.replace(/\.jpg$/i, ''); da.add(id); if (MO.fotoAuftraege.has(id)) continue;
+      const v = bildVersion(id, x.groesse); if (MO.fotoVer.get(id) === v && istBild(fotos.get(id))) continue;
+      const e = { url: MO.adresse(FOTO_ORDNER, x.name) + '?v=' + encodeURIComponent(v), v };
+      if (!istBild(fotos.get(id))) fotos.set(id, e.url); // ein älteres Foto bleibt sichtbar, bis das neue da ist
+      MO.fotoOffen.set(id, e);
     }
+    for (const id of [...fotos.keys()]) {
+      if (da.has(id) || MO.fotoAuftraege.has(id)) continue; // auf einem anderen Gerät entfernt
+      fotos.delete(id); MO.fotoVer.delete(id); geraet(id, (o) => o.loesch('fotos', id)); fotoAuffrischen(id);
+    }
+    if (offlineAn()) {
+      const originale = await MO.liste(ORIG_ORDNER), daO = new Set(); MO.origOffen.clear();
+      for (const x of originale) {
+        const id = x.name.replace(/\.jpg$/i, ''); daO.add(id); if (MO.origAuftraege.has(id)) continue;
+        const v = bildVersion('o:' + id, x.groesse);
+        if (MO.origVer.get(id) !== v) MO.origOffen.set(id, { url: MO.adresse(ORIG_ORDNER, x.name) + '?v=' + encodeURIComponent(v), v });
+      }
+      for (const id of [...MO.origVer.keys()]) if (!daO.has(id) && !MO.origAuftraege.has(id)) await originalAufGeraet(id, null);
+    }
+    MO.listeFehlt = false; if (MO.fotoOffen.size || MO.origOffen.size) await vollstaendigMerken(false);
     fotosHolen(); // im Hintergrund – der Sitzplan ist sofort da
   }
-  // Alle Fotos einmal in den Arbeitsspeicher holen (seit Stand .34, Wunsch 28.11.2026 ~21:10: „… Grundsätzlich sollte es schon so sein, dass auch das iPad offline
-  // funktioniert.“). Vorher standen dort nur Moodle-Adressen: Bei jedem Neuzeichnen fragte der Browser wieder bei Moodle nach, und ohne Verbindung oder nach
-  // abgelaufener Anmeldung waren alle Fotos weg. 🔴 Nur im Arbeitsspeicher, nichts davon dauerhaft auf dem Gerät (Datenschutz-Wunsch 27.11.2026: Bilder in Moodle).
-  const alsDatenUrl = (blob) => new Promise((ok, nein) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = () => nein(l.error); l.readAsDataURL(blob); });
   async function fotosHolen() {
     if (MO.fotoHolt) { MO.fotoNochmal = true; return; }
     MO.fotoHolt = true; clearTimeout(MO.fotoTimer); MO.fotoTimer = null;
     try {
       do {
         MO.fotoNochmal = false;
-        const warte = [...MO.fotoOffen]; let hintereinander = 0;
-        const arbeiter = async () => {
-          while (warte.length && hintereinander < 4) {
-            const [id, url] = warte.shift();
-            if (MO.fotoOffen.get(id) !== url) continue;
-            try {
-              const erg = await mitFrist(20000, async (signal) => { const r = await fetch(url, { credentials: 'same-origin', signal }); return { status: r.status, blob: r.ok ? await r.blob() : null }; });
-              if (MO.fotoOffen.get(id) !== url) continue; // inzwischen neu geladen
-              if (erg.status === 404) { MO.fotoOffen.delete(id); continue; }
-              const kopf = erg.blob ? new Uint8Array(await erg.blob.slice(0, 2).arrayBuffer()) : [];
-              if (kopf[0] !== 0xff || kopf[1] !== 0xd8) throw new Error('kein Foto'); // z. B. die Anmeldeseite
-              const daten = await alsDatenUrl(new Blob([erg.blob], { type: 'image/jpeg' }));
-              if (MO.fotoOffen.get(id) !== url) continue;
-              MO.fotoOffen.delete(id); hintereinander = 0;
-              if (fotos.get(id) === url) { fotos.set(id, daten); fotoAuffrischen(id); } // ein inzwischen neu aufgenommenes oder entferntes Foto bleibt, wie es ist
-            } catch (e) { hintereinander++; }
-          }
-        };
-        await Promise.all([1, 2, 3, 4].map(arbeiter));
+        await schlangeHolen(MO.fotoOffen, async (id, e, daten) => {
+          fotos.set(id, daten); MO.fotoVer.set(id, e.v); fotoAuffrischen(id); await geraet(id, (o) => o.schreib('fotos', id, { v: e.v, daten }));
+        });
+        if (offlineAn() && !MO.fotoOffen.size) await schlangeHolen(MO.origOffen, (id, e, daten) => originalAufGeraet(id, daten, e.v));
       } while (MO.fotoNochmal);
-      const e = $('fotoStand'), fehlen = MO.fotoOffen.size;
-      if (fehlen) { const lage = await moodleLage(); e.textContent = '⚠ ' + fehlen + (fehlen === 1 ? ' Foto fehlt' : ' Fotos fehlen') + (lageText[lage] ? ' (' + lageText[lage] + ')' : ''); }
-      else { e.textContent = ''; kopfFinderLaden().catch(() => {}); } // Gesichtserkennung gleich mitnehmen, dann geht auch ein neues Foto ohne Verbindung
+      const fehlen = MO.fotoOffen.size, lage = fehlen ? await moodleLage() : '';
+      $('fotoStand').textContent = fehlen ? '⚠ ' + fehlen + (fehlen === 1 ? ' Foto ist' : ' Fotos sind') + ' noch nicht geladen' + (lageText[lage] ? ' (' + lageText[lage] + ')' : '') : '';
+      if (!MO.listeFehlt && !fehlen && !MO.origOffen.size) await vollstaendigMerken(true);
+      if (!fehlen) kopfFinderLaden().catch(() => {}); // Gesichtserkennung gleich mitnehmen, dann geht auch ein neues Foto ohne Verbindung
     } finally { MO.fotoHolt = false; }
+    offlineZeigen();
     if (MO.fotoNochmal) { fotosHolen(); return; }
-    if (MO.fotoOffen.size) MO.fotoTimer = setTimeout(fotosHolen, 30000);
+    if (MO.fotoOffen.size || MO.origOffen.size) MO.fotoTimer = setTimeout(fotosHolen, 30000);
+  }
+
+  // ---------- Offline-Betrieb (seit Stand .35) ----------
+  // Wunsch 28.11.2026 ~23:50: „Es dürfen ruhig Daten auf dem iPad gespeichert werden. Es ist ein Schul-iPad und da sind das Abspeichern der Daten auch erlaubt. Aber die
+  // sollen dann immer mit Moodle synchronisiert werden, logischerweise. Es geht nur darum, dass man das iPad eben auch offline betreiben kann.“
+  // 🔴 Nur auf Geräten, auf denen der Lehrer den Schalter einschaltet (Menü „Mehr …“) – nie von selbst auf einem PC. Ausschalten löscht die Kopie auf dem Gerät.
+  // Eigene Datenbank (OFF), damit ältere App-Stände aus dem Browser-Zwischenspeicher die gespeicherten Fotos nicht für ungesendete halten.
+  const OFFLINE_KEY = 'klassen-app-offline';
+  const offlineAn = () => { try { return IN_MOODLE && localStorage.getItem(OFFLINE_KEY) === '1'; } catch (e) { return false; } };
+  // Auf dem Gerät speichern; was nicht geklappt hat, steht in MO.geraetFehlt (dann zeigt die App nie „bereit“)
+  const geraet = async (was, f) => { if (!offlineAn()) return; try { await f(OFF); MO.geraetFehlt.delete(was); } catch (e) { MO.geraetFehlt.set(was, (e && e.message) || 'Speicher voll?'); } };
+  const originalAufGeraet = (id, daten, v) => geraet('o:' + id, async (o) => {
+    if (daten) { await o.schreib('originale', id, daten); MO.origVer.set(id, v); } else { MO.origVer.delete(id); await o.loesch('originale', id); }
+    await o.schreib('kv', 'origVer', Object.fromEntries(MO.origVer));
+  });
+  const kopieMerken = () => (MO.basis ? geraet('stand', async (o) => { const um = Date.now(); await o.schreib('kv', 'stand', { rev: MO.rev, konto: MO.konto, json: MO.basis, um }); MO.kopieUm = um; }) : null);
+  // Alle Bilder zum Stand auf dem Gerät da? Bleibt über einen Neustart gemerkt: Wird die App geschlossen, bevor ein neues Foto geladen ist, meldet sie nicht „bereit“.
+  const vollstaendigMerken = async (ja) => { MO.vollstaendig = ja && !MO.geraetFehlt.size; await geraet('vollstaendig', (o) => o.schreib('kv', 'vollstaendig', MO.vollstaendig)); };
+  const zeitText = (t) => new Date(t).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+  // Programm auf dem Gerät: sw-moodle.js (im Moodle-Paket „sw.js“) speichert nur die Programmdateien dieser Fassung und gilt nur für den Ordner der App.
+  const SW_ORDNER = (location.pathname.match(/^.*\/content\/\d+\//) || [''])[0], SW_APP = SW_ORDNER.replace(/\d+\/$/, '');
+  async function programmSpeichern() {
+    if (!('serviceWorker' in navigator) || !SW_ORDNER) throw new Error('dieser Browser kann das Programm nicht speichern');
+    const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+    const sw = reg.active || reg.waiting || reg.installing;
+    if (sw && sw.state !== 'activated') {
+      await mitFrist(60000, (signal) => new Promise((ok, nein) => {
+        const pruefe = () => { if (sw.state === 'activated') ok(); else if (sw.state === 'redundant') nein(new Error('das Programm ließ sich nicht vollständig laden')); };
+        sw.addEventListener('statechange', pruefe); signal.addEventListener('abort', () => nein(new Error('Zeit abgelaufen'))); pruefe();
+      }));
+    }
+    MO.swFehler = '';
+  }
+  async function offlineEin() {
+    localStorage.setItem(OFFLINE_KEY, '1'); MO.geraetFehlt.clear(); await vollstaendigMerken(false);
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    await kopieMerken();
+    for (const [id, daten] of fotos) if (istBild(daten) && MO.fotoVer.has(id)) await geraet(id, (o) => o.schreib('fotos', id, { v: MO.fotoVer.get(id), daten }));
+    MO.listeFehlt = true; offlineZeigen(); moodleSpeichern(); // lädt auch die Originalfotos, unabhängig vom Programm
+    try { await programmSpeichern(); } catch (e) { MO.swFehler = (e && e.message) || 'Fehler'; }
+  }
+  async function offlineAus() {
+    localStorage.removeItem(OFFLINE_KEY); MO.origVer.clear(); MO.origOffen.clear(); MO.geraetFehlt.clear(); MO.kopieUm = 0; MO.vollstaendig = false;
+    for (const s of ['kv', 'fotos', 'originale']) await OFF.leeren(s);
+    if ('serviceWorker' in navigator && SW_APP) for (const r of await navigator.serviceWorker.getRegistrations()) if (new URL(r.scope).pathname.startsWith(SW_APP)) await r.unregister();
+    if ('caches' in window && SW_APP) for (const n of await caches.keys()) if (n.startsWith('klassen-app-moodle|' + SW_APP)) await caches.delete(n);
+    await offlineZeigen();
+  }
+  // Was liegt wirklich auf dem Gerät? Gezählt wird im Gerätespeicher, nicht im Arbeitsspeicher.
+  async function offlineZeigen() {
+    if (!IN_MOODLE) return;
+    const an = offlineAn(), e = $('offlineInfo'); let bereit = false;
+    if (!$('offlineAn').disabled) $('offlineAn').checked = an;
+    e.hidden = !an;
+    if (an) {
+      let stand = null, f = 0, o = 0, programm = false, fehler = [...MO.geraetFehlt.values()][0] || '';
+      try { stand = await OFF.lies('kv', 'stand'); f = (await OFF.schluessel('fotos')).length; o = (await OFF.schluessel('originale')).length; } catch (x) { fehler = (x && x.message) || 'Speicher nicht lesbar'; }
+      try { const r = 'serviceWorker' in navigator && SW_ORDNER ? await navigator.serviceWorker.getRegistration(SW_ORDNER) : null; programm = !!(r && r.active); } catch (x) { /* kein Service Worker */ }
+      const wartet = MO.fotoOffen.size + MO.origOffen.size;
+      bereit = programm && !!stand && !wartet && !fehler && MO.vollstaendig;
+      e.textContent = (bereit ? '✓ Bereit für den Betrieb ohne Internet. ' : '⏳ Noch nicht vollständig. ')
+        + 'Auf diesem Gerät: Programm ' + (programm ? '✓' : MO.swFehler ? '⚠ ' + MO.swFehler : 'fehlt noch') + ', Daten ' + (stand ? 'vom ' + zeitText(stand.um) : 'fehlen noch') + ', '
+        + f + ' Fotos, ' + o + ' Originalfotos' + (wartet ? ' (' + wartet + ' Bilder fehlen noch)' : '') + '.' + (fehler ? ' ⚠ Speichern auf dem Gerät klappt nicht: ' + fehler : '');
+    }
+    $('stand').textContent = 'Stand ' + STAND + (bereit ? ' · offline bereit ✓' : '');
+  }
+  $('offlineAn').addEventListener('change', async (ev) => {
+    const schalter = ev.target, an = schalter.checked;
+    if (an && !confirm('Klassen, Namen, Fotos, Bewertungen und Anwesenheit auf diesem Gerät speichern?\n\nNur auf dem Schul-iPad mit Codesperre einschalten, nicht auf einem fremden oder gemeinsam genutzten Gerät.')) { schalter.checked = false; return; }
+    if (!an && !confirm('Die Kopie auf diesem Gerät löschen? In Moodle bleibt alles erhalten.' + (moodleOffen() ? '\n\nNoch nicht gesendete Eingaben bleiben gemerkt, bis sie in Moodle sind.' : ''))) { schalter.checked = true; return; }
+    schalter.disabled = true;
+    try { await (an ? offlineEin() : offlineAus()); } catch (x) { alert('Das hat nicht ganz geklappt: ' + ((x && x.message) || x)); }
+    schalter.disabled = false; offlineZeigen();
+  });
+
+  // ---------- Abgleich mit Moodle ----------
+  // MO.rev / MO.basis: der letzte gemeinsame Stand mit Moodle (Zeitstempel und Inhalt). Hat inzwischen ein anderes Gerät gespeichert, führt abgleich.js beide Stände
+  // zusammen (seit Stand .35, vorher überschrieb einer den anderen). Ungesendetes liegt immer mit seinem gemeinsamen Stand auf dem Gerät. Geht nur die Antwort von Moodle
+  // verloren, ist der „andere“ Stand der eigene – das Zusammenführen ändert dann nichts.
+  const moodleOffen = () => JSON.stringify(st) !== MO.zuletzt || MO.fotoAuftraege.size > 0 || MO.origAuftraege.size > 0;
+  // Nicht mitten in einer Eingabe einen anderen Stand einsetzen (offene Fenster, Ziehen, Textfelder, „Alle Fotos einpassen“)
+  const beschaeftigt = () => !!zug || MO.sperre > 0 || !!document.querySelector('dialog[open]')
+    || !!(document.activeElement && document.activeElement.matches('textarea, input:not([type]), input[type=text], input[type=time], input[type=number], input[type=date]'));
+  const sobaldFrei = () => { if (beschaeftigt()) MO.timer = setTimeout(sobaldFrei, 2000); else moodleSpeichern(); }; // wartet ohne Anfragen an Moodle
+  function puffern() {
+    const p = moodleOffen() ? DB.schreibAlle('kv', [['ausstehend', st], ['ausstehendInfo', { rev: MO.rev, basis: MO.basis, konto: MO.konto }]])
+      : DB.loeschAlle('kv', ['ausstehend', 'ausstehendInfo']);
+    return p.catch((e) => banner('Auf diesem Gerät lässt sich nichts zwischenspeichern (' + ((e && e.message) || e) + '). Bitte die App offen lassen, bis unten „gespeichert“ steht.'));
+  }
+  function standUebernehmen(zustand, rev) {
+    const offen = st.klasse;
+    st = Object.assign(grund(), zustand);
+    if (offen && st.klassen[offen]) st.klasse = offen; // dieses Gerät bleibt bei der Klasse, die hier gerade offen ist
+    if (!st.klassen[st.klasse]) st.klasse = klassenSortiert()[0] || null;
+    nachruesten(); MO.rev = rev; MO.basis = MO.zuletzt = JSON.stringify(st);
   }
   function moodleMerken(sofort) {
     if (!IN_MOODLE || !MO.bereit) return;
-    if (!sofort && JSON.stringify(st) === MO.zuletzt && !MO.fotoAuftraege.size && !MO.origAuftraege.size) return;
-    DB.schreib('kv', 'ausstehend', st).catch(() => {});
-    DB.schreib('kv', 'ausstehendRev', MO.rev).catch(() => {}); // auf welchem Moodle-Stand die Eingaben aufbauen (siehe moodleStart)
+    if (!sofort && !moodleOffen()) return;
+    puffern();
     clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 2500);
     speicherStand('Daten in Moodle · wird gleich gespeichert …');
   }
   function moodleFoto(id, daten) { // daten = Bild als data-URL, null = Foto löschen
     if (!IN_MOODLE) return;
-    MO.fotoAuftraege.set(id, daten); moodleMerken(true);
+    bildGeaendert(id); MO.fotoOffen.delete(id); MO.fotoAuftraege.set(id, daten); moodleMerken(true);
   }
+  // Abgleichen: erst nachsehen, ob Moodle einen neueren Stand hat (laden oder zusammenführen), dann Ungesendetes senden
   async function moodleSpeichern() {
     if (MO.laeuft) { MO.nochmal = true; return; }
-    MO.laeuft = true; clearTimeout(MO.timer); MO.timer = null; speicherStand('Daten in Moodle · speichert …');
-    let fremdGeladen = false; // „Abbrechen“ beim Konflikt: nichts gesendet, Stand des anderen Geräts geladen (27.11.2026: stand sonst „gespeichert“)
+    MO.laeuft = true; clearTimeout(MO.timer); MO.timer = null; MO.geprueft = Date.now();
+    if (moodleOffen()) speicherStand('Daten in Moodle · speichert …');
+    let gesendet = false, geladen = false;
     try {
       do {
         MO.nochmal = false;
         const fern = await moodleDatenLesen();
         if (fern && fern.rev !== MO.rev) {
-          const wann = new Date(fern.rev).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-          // Ein Stand ganz ohne Klassen (Start ohne Verbindung) ersetzt nie einen mit Klassen – dann ohne Rückfrage den aus Moodle laden
-          const hierLeer = !Object.keys(st.klassen).length && Object.keys(fern.zustand.klassen || {}).length > 0;
-          if (hierLeer || !confirm('Auf einem anderen Gerät wurde am ' + wann + ' gespeichert.\n\nOK: den Stand von diesem Gerät speichern (der andere wird überschrieben).\nAbbrechen: den anderen Stand laden (die Änderungen hier gehen verloren).')) {
-            st = Object.assign(grund(), fern.zustand); MO.rev = fern.rev; MO.zuletzt = JSON.stringify(st); MO.fotoAuftraege.clear(); MO.origAuftraege.clear(); fotos.clear();
-            await DB.loesch('kv', 'ausstehend').catch(() => {}); await DB.leeren('fotos').catch(() => {});
-            await moodleFotosLaden(); if (!st.klassen[st.klasse]) st.klasse = klassenSortiert()[0] || null; gewaehlt = null; zeichne();
-            fremdGeladen = true; break;
+          if (MO.bereit && beschaeftigt()) { speicherStand('Neuer Stand in Moodle · wird gleich abgeglichen …'); MO.timer = setTimeout(sobaldFrei, 2000); return; }
+          const dort = Object.assign(grund(), fern.zustand), hierLeer = !Object.keys(st.klassen).length;
+          let hinweis = '';
+          if (!moodleOffen() || (hierLeer && !MO.basis)) { // nichts Eigenes (oder Start ohne Verbindung und ohne Klassen): den Stand aus Moodle nehmen
+            standUebernehmen(dort, fern.rev);
+          } else if (MO.basis) {
+            const erg = KlassenAbgleich.zusammenfuehren(JSON.parse(MO.basis), st, dort);
+            st = Object.assign(grund(), erg.zustand); MO.rev = fern.rev; MO.basis = MO.zuletzt = JSON.stringify(dort);
+            if (!KlassenAbgleich.gleich(st.klassen, dort.klassen)) hinweis = 'Eingaben von diesem und einem anderen Gerät sind zusammengeführt.' + (erg.doppelt ? ' An ' + erg.doppelt
+              + (erg.doppelt === 1 ? ' Stelle' : ' Stellen') + ' hatten beide etwas geändert: Bei der Anwesenheit gilt die spätere Eingabe, sonst die von diesem Gerät.' : '');
+          } else if (confirm('Auf einem anderen Gerät wurde am ' + zeitText(fern.rev) + ' gespeichert. Der gemeinsame Ausgangsstand fehlt, deshalb lässt sich beides nicht zusammenführen.\n\nOK: den Stand von diesem Gerät speichern (der andere wird überschrieben).\nAbbrechen: den anderen Stand laden (die Änderungen hier gehen verloren).')) {
+            MO.rev = fern.rev;
+          } else {
+            MO.fotoAuftraege.clear(); MO.origAuftraege.clear(); fotos.clear(); MO.fotoVer.clear(); await DB.leeren('fotos').catch(() => {});
+            standUebernehmen(dort, fern.rev);
           }
+          if (gewaehlt && !finde(gewaehlt)) gewaehlt = null;
+          await vollstaendigMerken(false); await puffern(); geladen = true; MO.listeFehlt = true; // vielleicht mit neuen Fotos → Liste neu prüfen
+          if (MO.bereit) { zeichne(); if (hinweis) zeigeMeldung(hinweis); }
         }
-        const rev = Math.max(Date.now(), (fern ? fern.rev : 0) + 1), jetzt = JSON.stringify(st);
-        const auftraege = [{ pfad: ORDNER, name: 'daten.json', blob: new Blob([JSON.stringify({ app: 'klassen-app', stand: STAND, rev, zustand: st })], { type: 'application/json' }) }];
-        const fotosJetzt = new Map(MO.fotoAuftraege);
-        for (const [id, url] of fotosJetzt) auftraege.push({ pfad: FOTO_ORDNER, name: id + '.jpg', blob: url ? await (await fetch(url)).blob() : null });
-        const origJetzt = new Map(MO.origAuftraege);
-        for (const [id, url] of origJetzt) auftraege.push({ pfad: ORIG_ORDNER, name: id + '.jpg', blob: url ? await (await fetch(url)).blob() : null });
+        if (!moodleOffen()) { await kopieMerken(); break; } // nichts zu senden
+        const rev = Math.max(Date.now(), (fern ? fern.rev : 0) + 1), jetzt = JSON.stringify(st), version = JSON.parse(jetzt).fotoV || {};
+        const auftraege = [{ pfad: ORDNER, name: 'daten.json', blob: new Blob(['{"app":"klassen-app","stand":' + JSON.stringify(STAND) + ',"rev":' + rev + ',"zustand":' + jetzt + '}'], { type: 'application/json' }) }];
+        const alsBlob = async (url) => (url ? (await fetch(url)).blob() : null);
+        const fotosJetzt = new Map(MO.fotoAuftraege), origJetzt = new Map(MO.origAuftraege), groesse = new Map();
+        for (const [id, url] of fotosJetzt) { const blob = await alsBlob(url); groesse.set(id, blob ? blob.size : 0); auftraege.push({ pfad: FOTO_ORDNER, name: id + '.jpg', blob }); }
+        for (const [id, url] of origJetzt) { const blob = await alsBlob(url); groesse.set('o:' + id, blob ? blob.size : 0); auftraege.push({ pfad: ORIG_ORDNER, name: id + '.jpg', blob }); }
         await MO.schreibe(auftraege);
-        MO.rev = rev; MO.zuletzt = jetzt; DB.schreib('kv', 'ausstehendRev', rev).catch(() => {});
-        for (const [id, url] of fotosJetzt) {
-          if (MO.fotoAuftraege.get(id) !== url) continue;
-          MO.fotoAuftraege.delete(id); DB.loesch('fotos', id).catch(() => {}); // das Bild selbst bleibt im Arbeitsspeicher (seit Stand .34)
+        MO.rev = rev; MO.basis = MO.zuletzt = jetzt; gesendet = true;
+        const ver = (schluessel) => (version[schluessel] || 0) + ':' + groesse.get(schluessel);
+        for (const [id, url] of fotosJetzt) { // das Bild bleibt im Arbeitsspeicher und – bei Offline-Betrieb – auf dem Gerät
+          if (MO.fotoAuftraege.get(id) !== url) continue; // inzwischen schon wieder geändert
+          if (url) { MO.fotoVer.set(id, ver(id)); await geraet(id, (o) => o.schreib('fotos', id, { v: ver(id), daten: url })); } else { MO.fotoVer.delete(id); await geraet(id, (o) => o.loesch('fotos', id)); }
+          if (MO.fotoAuftraege.get(id) === url) { MO.fotoAuftraege.delete(id); DB.loesch('fotos', id).catch(() => {}); }
         }
-        for (const [id, url] of origJetzt) { if (MO.origAuftraege.get(id) === url) { MO.origAuftraege.delete(id); DB.loesch('fotos', 'o:' + id).catch(() => {}); } }
-        if (JSON.stringify(st) === MO.zuletzt) await DB.loesch('kv', 'ausstehend').catch(() => {});
-        if (JSON.stringify(st) !== MO.zuletzt || MO.fotoAuftraege.size || MO.origAuftraege.size) MO.nochmal = true;
+        for (const [id, url] of origJetzt) {
+          if (MO.origAuftraege.get(id) !== url) continue;
+          await originalAufGeraet(id, url, ver('o:' + id));
+          if (MO.origAuftraege.get(id) === url) { MO.origAuftraege.delete(id); DB.loesch('fotos', 'o:' + id).catch(() => {}); }
+        }
+        await kopieMerken(); await puffern(); // erst die Kopie, dann aufräumen: So fehlt nach einem Abbruch dazwischen nichts
+        if (moodleOffen()) MO.nochmal = true;
       } while (MO.nochmal);
-      speicherStand(fremdGeladen ? 'Daten in Moodle · Stand vom anderen Gerät geladen ' + uhrzeit() : 'Daten in Moodle · gespeichert ' + uhrzeit());
+      MO.fehler = '';
+      if (MO.startHinweis && $('banner').textContent === MO.startHinweis) banner(''); // „nicht erreichbar“ / „nicht angemeldet“ vom Start ist erledigt
+      speicherStand(!MO.rev ? 'Daten in Moodle · noch nichts gespeichert' : 'Daten in Moodle · ' + (gesendet ? 'gespeichert ' : geladen ? 'geladen ' : 'abgeglichen ') + uhrzeit());
+      if (MO.listeFehlt) {
+        try { await moodleFotosLaden(); } catch (e) { $('fotoStand').textContent = '⚠ Fotoliste noch nicht geladen'; MO.timer = setTimeout(moodleSpeichern, 30000); }
+      }
+      if (moodleOffen() && !MO.timer) MO.timer = setTimeout(moodleSpeichern, 2500); // währenddessen kam noch etwas dazu
     } catch (e) {
-      const lage = e && e.message === 'anmelden' ? 'anmelden' : await moodleLage();
-      speicherStand('⚠ Nur auf diesem Gerät gemerkt, noch nicht in Moodle (' + (lageText[lage] || (e && e.message) || 'Fehler') + ') – neuer Versuch alle 30 s');
-      MO.timer = setTimeout(moodleSpeichern, 30000);
-    } finally { MO.laeuft = false; }
+      MO.fehler = e && (e.message === 'anmelden' || e.message === 'konto') ? e.message : await moodleLage();
+      if (MO.fehler === 'da') MO.fehler = 'stoerung';
+      const grund_ = lageText[MO.fehler] || (e && e.message) || 'Fehler', anm = MO.fehler === 'anmelden';
+      if (moodleOffen()) speicherStand('⚠ Nur auf diesem Gerät gemerkt, noch nicht in Moodle (' + grund_ + ') – neuer Versuch alle 30 s.', anm);
+      else if (MO.kopieUm) speicherStand((MO.fehler === 'offline' ? '' : '⚠ ') + 'Stand vom ' + zeitText(MO.kopieUm) + ' auf diesem Gerät (' + grund_ + ').', anm);
+      else speicherStand('⚠ Nicht mit Moodle abgeglichen (' + grund_ + ').', anm);
+      if (moodleOffen() || !MO.rev) { clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 30000); }
+    } finally { MO.laeuft = false; offlineZeigen(); }
   }
   function moodleAnmeldeHinweis() {
-    const b = $('banner'); b.hidden = false; b.textContent = 'Nicht bei Moodle angemeldet. ';
-    const a = document.createElement('a'); a.href = '/login/index.php'; a.textContent = 'Jetzt anmelden'; b.append(a, ' – danach diese Seite neu laden.');
+    const b = $('banner'); b.hidden = false;
+    b.textContent = Object.keys(st.klassen).length ? 'Die Moodle-Anmeldung ist abgelaufen. Du kannst weiterarbeiten; gesendet wird nach der Anmeldung. ' : 'Nicht bei Moodle angemeldet. ';
+    const a = document.createElement('a'); a.href = anmeldeAdresse(); a.textContent = 'Jetzt anmelden'; b.append(a, ' – danach sollte die App wieder erscheinen, sonst bitte neu öffnen.');
   }
   async function moodleStart() {
     document.body.classList.add('moodle'); speicherStand('Daten in Moodle · verbinde …');
-    let lokal = null, basis = null, fern = null, fehler = null;
-    try {
-      lokal = await DB.lies('kv', 'ausstehend'); basis = await DB.lies('kv', 'ausstehendRev');
+    MO.zuletzt = JSON.stringify(st); let sofort = false;
+    if (offlineAn()) { // Kopie auf dem Gerät: sofort da, auch ohne Internet
+      try {
+        const k = await OFF.lies('kv', 'stand');
+        if (k) { st = Object.assign(grund(), JSON.parse(k.json)); nachruesten(); MO.rev = k.rev; MO.konto = k.konto; MO.basis = MO.zuletzt = JSON.stringify(st); MO.kopieUm = k.um; sofort = true; }
+        for (const [id, x] of await OFF.alle('fotos')) { fotos.set(id, x.daten); MO.fotoVer.set(id, x.v); }
+        MO.origVer = new Map(Object.entries((await OFF.lies('kv', 'origVer')) || {})); MO.vollstaendig = !!(await OFF.lies('kv', 'vollstaendig'));
+      } catch (e) { MO.geraetFehlt.set('start', (e && e.message) || 'Speicher nicht lesbar'); }
+    }
+    try { // noch nicht Gesendetes geht vor – mit dem gemeinsamen Stand, auf dem es aufbaut
+      const lokal = await DB.lies('kv', 'ausstehend'), info = await DB.lies('kv', 'ausstehendInfo');
+      if (lokal && lokal.klassen) {
+        st = Object.assign(grund(), lokal); sofort = true;
+        MO.rev = info ? info.rev : 0; MO.basis = info ? info.basis : null; MO.zuletzt = MO.basis; if (info && info.konto) MO.konto = info.konto;
+      }
       for (const [k, v] of await DB.alle('fotos')) { if (k.startsWith('o:')) MO.origAuftraege.set(k.slice(2), v); else { fotos.set(k, v); MO.fotoAuftraege.set(k, v); } }
     } catch (e) { /* kein Zwischenspeicher */ }
-    try { await MO.formular(); fern = await moodleDatenLesen(); if (fern) MO.rev = fern.rev; await moodleFotosLaden(); } catch (e) { fehler = e; }
-    if (fern) st = Object.assign(grund(), fern.zustand);
-    MO.zuletzt = JSON.stringify(st);
-    if (lokal && lokal.klassen) {
-      st = Object.assign(grund(), lokal); // noch nicht Gesendetes geht vor …
-      if (typeof basis === 'number') MO.rev = basis; // … aber nur auf seinem Ausgangsstand: Wurde inzwischen woanders gespeichert, fragt moodleSpeichern nach (seit Stand .34)
-    }
     if (!st.klassen[st.klasse]) st.klasse = klassenSortiert()[0] || null;
-    MO.bereit = true; zeichne();
-    if (fehler) {
-      if (fehler.message === 'anmelden' || (await moodleLage()) === 'anmelden') moodleAnmeldeHinweis();
-      else banner('Moodle ist gerade nicht erreichbar (' + fehler.message + '). ' + (Object.keys(st.klassen).length
-        ? 'Du arbeitest mit dem Stand auf diesem Gerät; gespeichert wird, sobald Moodle wieder erreichbar ist.'
-        : 'Deine Klassen liegen in Moodle – bitte diese Seite neu laden, sobald Moodle wieder erreichbar ist.'));
-      speicherStand('⚠ Daten noch nicht mit Moodle abgeglichen');
-      if ((lokal && lokal.klassen) || MO.fotoAuftraege.size || MO.origAuftraege.size) MO.timer = setTimeout(moodleSpeichern, 30000);
-    } else if ((lokal && lokal.klassen) || MO.fotoAuftraege.size || MO.origAuftraege.size) moodleMerken(true);
-    else speicherStand(fern ? 'Daten in Moodle · geladen ' + uhrzeit() : 'Daten in Moodle · noch nichts gespeichert');
-    // Verbindung wieder da oder App wieder vorne: nicht bis zum nächsten 30-Sekunden-Versuch warten
-    const wiederDa = () => { if (MO.timer) moodleSpeichern(); if (MO.fotoOffen.size) fotosHolen(); };
+    MO.listeFehlt = true;
+    if (sofort) { MO.bereit = true; zeichne(); }
+    if (offlineAn()) programmSpeichern().catch((e) => { MO.swFehler = (e && e.message) || 'Fehler'; }).then(offlineZeigen);
+    await moodleSpeichern();
+    if (!MO.bereit) { MO.bereit = true; zeichne(); }
+    if (MO.fehler === 'anmelden') moodleAnmeldeHinweis();
+    else if (MO.fehler === 'konto') banner('In Moodle ist ein anderes Konto angemeldet als das, zu dem die Daten auf diesem Gerät gehören. Es wird nichts abgeglichen. Bitte mit dem richtigen Konto anmelden.');
+    else if (MO.fehler && !Object.keys(st.klassen).length) banner('Moodle ist gerade nicht erreichbar. Deine Klassen liegen in Moodle – sie erscheinen, sobald Moodle wieder erreichbar ist.');
+    if (MO.fehler) MO.startHinweis = $('banner').hidden ? '' : $('banner').textContent;
+    // Verbindung wieder da oder App wieder vorne: gleich abgleichen. Sonst nur beim Benutzen und höchstens alle 5 Minuten – nicht von selbst, damit die
+    // Moodle-Anmeldung auf einem unbenutzten Gerät wie gewohnt abläuft.
+    const wiederDa = () => { if (MO.timer || Date.now() - MO.geprueft > 10000) moodleSpeichern(); if (MO.fotoOffen.size || MO.origOffen.size) fotosHolen(); };
     window.addEventListener('online', wiederDa);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wiederDa(); else if (MO.timer) moodleSpeichern(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wiederDa(); else if (moodleOffen()) moodleSpeichern(); });
+    document.addEventListener('pointerup', () => { if (!MO.timer && Date.now() - MO.geprueft > 300000) moodleSpeichern(); }, { passive: true });
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { $('neueFassung').hidden = !offlineAn(); });
   }
 
   // Klasse aus einem Moodle-Kurs übernehmen (nur bewertbare Teilnehmer, wahlweise eine Gruppe)
@@ -2106,7 +2295,8 @@
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.__klassenApp = { stand: STAND, zustand: () => st, fotoAnzahl: () => fotos.size, bildVerkleinern, moodle: IN_MOODLE, speichereJetzt: () => moodleSpeichern(), fehlzeitenUebernehmen, fehlzeiten: (klasse, id) => fehlzeiten(id, st.klassen[klasse]),
+  window.__klassenApp = { stand: STAND, zustand: () => st, fotoAnzahl: () => fotos.size, bildVerkleinern, moodle: IN_MOODLE, speichereJetzt: () => moodleSpeichern(),
+    abgleich: () => ({ rev: MO.rev, basis: !!MO.basis, offen: moodleOffen(), fehler: MO.fehler, offline: offlineAn(), vollstaendig: MO.vollstaendig, fotoFehlt: MO.fotoOffen.size, origFehlt: MO.origOffen.size, laeuft: MO.laeuft }), fehlzeitenUebernehmen, fehlzeiten: (klasse, id) => fehlzeiten(id, st.klassen[klasse]),
     zuschnitt: () => ({ zoom: foto.zoom, ox: foto.ox, oy: foto.oy, angefasst: !!foto.angefasst, format: CH / C, aus: AUS_B + '×' + AUS_H, bild: !!foto.img }) };
   start();
 })();
