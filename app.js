@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-11-28.33';
+  const STAND = '2026-11-28.34';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -65,6 +65,8 @@
   const banner = (text) => { const b = $('banner'); b.textContent = text; b.hidden = !text; };
 
   // ---------- Hilfen ----------
+  // Netzanfrage mit Frist: Im wackligen WLAN bleiben Anfragen sonst lange hängen. f bekommt das Abbruchsignal für fetch.
+  const mitFrist = async (ms, f) => { const ab = new AbortController(), t = setTimeout(() => ab.abort(), ms); try { return await f(ab.signal); } finally { clearTimeout(t); } };
   const neueId = (p) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const kd = () => (st.klasse && st.klassen[st.klasse]) || null;
   const schueler = () => (kd() ? kd().schueler : []);
@@ -348,12 +350,24 @@
   const anwErfassen = () => st.anwErfassen !== false;
   let standDaten = null;
 
-  function bildEl(s) {
-    const b = document.createElement('div'); b.className = 'bild';
+  // Lässt sich ein Foto nicht laden (kein Internet oder Moodle-Anmeldung abgelaufen), stehen dort die Anfangsbuchstaben – nie das blaue Fragezeichen von Safari
+  // (seit Stand .34, Meldung 28.11.2026 ~21:10: „Jetzt werden plötzlich keine Bilder mehr angezeigt. Hängt das mit der Internetverbindung zusammen? …“).
+  function bildFuellen(b, s) {
     const f = fotos.get(s.id) || s.profilbild;
-    if (f) { const i = new Image(); i.src = f; i.alt = ''; b.append(i); b.style.background = 'var(--linie)'; }
-    else { b.style.background = farbe(s.name); b.textContent = kuerzel(s.name); }
+    const buchstaben = () => { b.textContent = kuerzel(s.name); b.style.background = farbe(s.name); };
+    if (!f || MO.fotoOffen.has(s.id)) { buchstaben(); return; } // noch nicht im Arbeitsspeicher: fotosHolen setzt es gleich ein (sonst lüde jedes Foto doppelt)
+    const i = new Image(); i.alt = ''; i.onerror = () => { if (i.parentNode === b) buchstaben(); };
+    i.src = f; b.replaceChildren(i); b.style.background = 'var(--linie)';
+  }
+  function bildEl(s) {
+    const b = document.createElement('div'); b.className = 'bild'; b.dataset.foto = s.id;
+    bildFuellen(b, s);
     return b;
+  }
+  // Ein nachgeladenes Foto überall einsetzen, ohne alles neu zu zeichnen (Ziehen und Eingaben laufen weiter)
+  function fotoAuffrischen(id) {
+    const s = finde(id); if (!s) return;
+    for (const b of document.querySelectorAll('.bild[data-foto]')) if (b.dataset.foto === id) bildFuellen(b, s);
   }
   // Name auf der Karte (Wunsch 27.11.2026): wahlweise nur der Vorname (st.nurVorname, Menü „Mehr …“). Doppelte Vornamen sind rot; bei ihnen
   // lässt sich der Nachname zuschalten (s.mitNachname, Seitenspalte) – seit Stand .20 für alle mit diesem Vornamen zugleich: Hat einer
@@ -1300,11 +1314,16 @@
     const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
     return c.toDataURL('image/jpeg', 0.85);
   }
+  // null heißt: Es gibt SICHER kein Original (Moodle antwortet 404). Ist Moodle nicht erreichbar oder die Anmeldung abgelaufen, gibt es einen Fehler – seit die
+  // Fotos im Arbeitsspeicher liegen (Stand .34), würde „Foto nachbessern“ sonst das echte Original in Moodle durch den kleinen Ausschnitt ersetzen.
   async function originalLaden(id) {
     try { const d = await DB.lies('fotos', 'o:' + id); if (d) return d; } catch (e) { /* weiter in Moodle */ }
     if (IN_MOODLE) {
       const u = MO.adresse(ORIG_ORDNER, id + '.jpg') + '?v=' + MO.rev;
-      try { const r = await fetch(u, { credentials: 'same-origin' }); if (r.ok) return u; } catch (e) { /* kein Original */ }
+      let r = null; try { r = await mitFrist(15000, (signal) => fetch(u, { credentials: 'same-origin', signal })); } catch (e) { /* nicht erreichbar */ }
+      if (r && r.status === 404) return null;
+      if (r && r.ok && !/^text\//i.test(r.headers.get('content-type') || '')) return u; // Text = Anmeldeseite statt Bild
+      throw new Error('original');
     }
     return null;
   }
@@ -1314,13 +1333,13 @@
   }
   function fotoOeffnen(s) {
     foto.s = s; foto.img = null; foto.origNeu = false; foto.angefasst = false; $('fotoKopfInfo').textContent = '';
-    $('fotoName').textContent = s.name; $('zuschnitt').hidden = true;
+    $('fotoName').textContent = s.name; $('zuschnitt').hidden = true; $('fotoHinweis').hidden = true;
     $('fotoSpeichern').disabled = true; $('fotoLoeschen').hidden = !fotos.has(s.id); $('fotoDlg').showModal();
     if (fotos.has(s.id)) fotoBearbeiten(s);
   }
   // Vorhandenes Foto zum Verschieben/Zoomen öffnen: Original mit gemerkter Einstellung, sonst den gespeicherten Ausschnitt.
   async function fotoBearbeiten(s) {
-    const orig = await originalLaden(s.id);
+    let orig; try { orig = await originalLaden(s.id); } catch (e) { if (foto.s === s && !foto.img) $('fotoHinweis').hidden = false; return; }
     const quelle = orig || fotos.get(s.id); if (!quelle || foto.s !== s) return;
     const z = (orig && s.zuschnitt) || { zoom: 1, ox: 0, oy: 0 };
     const img = new Image();
@@ -1491,10 +1510,10 @@
     const mitFoto = d.schueler.filter((s) => fotos.has(s.id)), liste = mitFoto.filter((s) => !(s.zuschnitt && s.zuschnitt.hand)), hand = mitFoto.length - liste.length;
     if (!liste.length) { zeigeMeldung(hand ? 'Alle Fotos dieser Klasse sind von Hand eingepasst – nichts zu tun.' : 'In dieser Klasse gibt es noch keine Fotos.'); return; }
     if (!confirm(liste.length + ' Fotos der Klasse „' + d.name + '“ automatisch einpassen: der ganze Kopf, das Feld ausgefüllt.' + (hand ? '\n' + hand + ' von Hand eingepasste bleiben, wie sie sind.' : '') + '\n\nWeiter?')) return;
-    let n = 0, ohne = 0, i = 0;
+    let n = 0, ohne = 0, i = 0, abgebrochen = false;
     for (const s of liste) {
       zeigeMeldung('Fotos werden eingepasst … ' + (++i) + ' von ' + liste.length);
-      const orig = await originalLaden(s.id);
+      let orig; try { orig = await originalLaden(s.id); } catch (e) { abgebrochen = true; break; } // ohne das Original nichts anfassen
       let img = null; try { img = await bildLaden(orig || fotos.get(s.id)); } catch (e) { ohne++; continue; }
       let k = null; try { k = await kopfFinden(img); } catch (e) { /* ohne Erkennung */ }
       if (!k) { ohne++; continue; }
@@ -1505,7 +1524,8 @@
       s.zuschnitt = z; fotos.set(s.id, daten); moodleFoto(s.id, daten); n++;
     }
     zeichne();
-    zeigeMeldung(n + (n === 1 ? ' Foto' : ' Fotos') + ' automatisch eingepasst' + (ohne ? '; bei ' + ohne + ' kein Gesicht gefunden – bitte von Hand (Foto antippen)' : '') + '.');
+    zeigeMeldung(n + (n === 1 ? ' Foto' : ' Fotos') + ' automatisch eingepasst' + (ohne ? '; bei ' + ohne + ' kein Gesicht gefunden – bitte von Hand (Foto antippen)' : '') + '.'
+      + (abgebrochen ? ' Abgebrochen: Die Originalfotos in Moodle sind gerade nicht erreichbar (kein Internet oder Anmeldung abgelaufen). Die übrigen Fotos sind unverändert.' : ''));
   }
   $('fotoSpeichern').addEventListener('click', async () => {
     if (!foto.img || !foto.s) return;
@@ -1670,7 +1690,8 @@
   // Liegt die App als Datei in einem Moodle-Kurs, arbeitet sie mit der Anmeldung des Lehrers (kein Schlüssel nötig):
   // Daten und Fotos in „Meine Dateien“ › klassen-app/ (nur für ihn sichtbar), Klassen aus Moodle-Kursen, Noten direkt in einen
   // Bewertungsaspekt. Auf dem Gerät bleibt nur, was noch nicht gesendet ist. Die Wege sind am 27.11.2026 erprobt (03-Moodle.md).
-  const MO = { sk: '', ctx: '', repo: '4', rev: 0, zuletzt: null, bereit: false, laeuft: false, nochmal: false, timer: null, fotoAuftraege: new Map(), origAuftraege: new Map(), kurse: null };
+  const MO = { sk: '', ctx: '', repo: '4', rev: 0, zuletzt: null, bereit: false, laeuft: false, nochmal: false, timer: null, fotoAuftraege: new Map(), origAuftraege: new Map(), kurse: null,
+    fotoOffen: new Map(), fotoHolt: false, fotoNochmal: false, fotoTimer: null }; // fotoOffen: id → Moodle-Adresse der Fotos, die noch nicht im Arbeitsspeicher liegen
   const ORDNER = '/klassen-app/', FOTO_ORDNER = '/klassen-app/fotos/', ORIG_ORDNER = '/klassen-app/fotos/original/';
   MO.ajax = async (methodname, args, nochmal = true) => {
     try { return await MO.ajax1(methodname, args); } catch (e) {
@@ -1734,7 +1755,19 @@
     return ((j && j.list) || []).filter((x) => x.type !== 'folder').map((x) => x.filename);
   };
   const speicherStand = (t) => { const e = $('speicherOrt'); if (e) e.textContent = t; };
+  // Warum antwortet Moodle nicht? 'offline' = nicht erreichbar, 'anmelden' = erreichbar, aber die Anmeldung ist abgelaufen (Moodle leitet dann zu SCHULE@BW um;
+  // im Browser sieht das sonst genauso aus wie kein Internet), 'da' = beides in Ordnung, 'stoerung' = Moodle meldet einen Fehler.
+  async function moodleLage() {
+    try {
+      const r = await mitFrist(10000, (signal) => fetch('/user/files.php', { credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal }));
+      return r.type === 'opaqueredirect' ? 'anmelden' : r.ok ? 'da' : 'stoerung';
+    } catch (e) { return 'offline'; }
+  }
+  const lageText = { offline: 'keine Verbindung zu Moodle', anmelden: 'Moodle-Anmeldung abgelaufen' };
   async function moodleDatenLesen() {
+    // 🔴 Ohne Ordnernummer (Start ohne Verbindung) wäre die Adresse falsch, und „nicht gefunden“ sähe aus wie „noch nichts gespeichert“ → erst nachholen
+    if (!MO.ctx) await MO.formular();
+    if (!MO.ctx) throw new Error('„Meine Dateien“ nicht gefunden');
     const r = await fetch(MO.adresse(ORDNER, 'daten.json') + '?t=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' });
     if (r.status === 404) return null;
     const j = await r.json().catch(() => null);
@@ -1742,14 +1775,56 @@
     return j;
   }
   async function moodleFotosLaden() {
-    for (const n of await MO.liste(FOTO_ORDNER)) {
-      const id = n.replace(/\.jpg$/i, ''); if (!MO.fotoAuftraege.has(id)) fotos.set(id, MO.adresse(FOTO_ORDNER, n) + '?v=' + MO.rev);
+    const namen = await MO.liste(FOTO_ORDNER); MO.fotoOffen.clear();
+    for (const n of namen) {
+      const id = n.replace(/\.jpg$/i, ''); if (MO.fotoAuftraege.has(id)) continue;
+      const url = MO.adresse(FOTO_ORDNER, n) + '?v=' + MO.rev;
+      fotos.set(id, url); MO.fotoOffen.set(id, url);
     }
+    fotosHolen(); // im Hintergrund – der Sitzplan ist sofort da
+  }
+  // Alle Fotos einmal in den Arbeitsspeicher holen (seit Stand .34, Wunsch 28.11.2026 ~21:10: „… Grundsätzlich sollte es schon so sein, dass auch das iPad offline
+  // funktioniert.“). Vorher standen dort nur Moodle-Adressen: Bei jedem Neuzeichnen fragte der Browser wieder bei Moodle nach, und ohne Verbindung oder nach
+  // abgelaufener Anmeldung waren alle Fotos weg. 🔴 Nur im Arbeitsspeicher, nichts davon dauerhaft auf dem Gerät (Datenschutz-Wunsch 27.11.2026: Bilder in Moodle).
+  const alsDatenUrl = (blob) => new Promise((ok, nein) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = () => nein(l.error); l.readAsDataURL(blob); });
+  async function fotosHolen() {
+    if (MO.fotoHolt) { MO.fotoNochmal = true; return; }
+    MO.fotoHolt = true; clearTimeout(MO.fotoTimer); MO.fotoTimer = null;
+    try {
+      do {
+        MO.fotoNochmal = false;
+        const warte = [...MO.fotoOffen]; let hintereinander = 0;
+        const arbeiter = async () => {
+          while (warte.length && hintereinander < 4) {
+            const [id, url] = warte.shift();
+            if (MO.fotoOffen.get(id) !== url) continue;
+            try {
+              const erg = await mitFrist(20000, async (signal) => { const r = await fetch(url, { credentials: 'same-origin', signal }); return { status: r.status, blob: r.ok ? await r.blob() : null }; });
+              if (MO.fotoOffen.get(id) !== url) continue; // inzwischen neu geladen
+              if (erg.status === 404) { MO.fotoOffen.delete(id); continue; }
+              const kopf = erg.blob ? new Uint8Array(await erg.blob.slice(0, 2).arrayBuffer()) : [];
+              if (kopf[0] !== 0xff || kopf[1] !== 0xd8) throw new Error('kein Foto'); // z. B. die Anmeldeseite
+              const daten = await alsDatenUrl(new Blob([erg.blob], { type: 'image/jpeg' }));
+              if (MO.fotoOffen.get(id) !== url) continue;
+              MO.fotoOffen.delete(id); hintereinander = 0;
+              if (fotos.get(id) === url) { fotos.set(id, daten); fotoAuffrischen(id); } // ein inzwischen neu aufgenommenes oder entferntes Foto bleibt, wie es ist
+            } catch (e) { hintereinander++; }
+          }
+        };
+        await Promise.all([1, 2, 3, 4].map(arbeiter));
+      } while (MO.fotoNochmal);
+      const e = $('fotoStand'), fehlen = MO.fotoOffen.size;
+      if (fehlen) { const lage = await moodleLage(); e.textContent = '⚠ ' + fehlen + (fehlen === 1 ? ' Foto fehlt' : ' Fotos fehlen') + (lageText[lage] ? ' (' + lageText[lage] + ')' : ''); }
+      else { e.textContent = ''; kopfFinderLaden().catch(() => {}); } // Gesichtserkennung gleich mitnehmen, dann geht auch ein neues Foto ohne Verbindung
+    } finally { MO.fotoHolt = false; }
+    if (MO.fotoNochmal) { fotosHolen(); return; }
+    if (MO.fotoOffen.size) MO.fotoTimer = setTimeout(fotosHolen, 30000);
   }
   function moodleMerken(sofort) {
     if (!IN_MOODLE || !MO.bereit) return;
     if (!sofort && JSON.stringify(st) === MO.zuletzt && !MO.fotoAuftraege.size && !MO.origAuftraege.size) return;
     DB.schreib('kv', 'ausstehend', st).catch(() => {});
+    DB.schreib('kv', 'ausstehendRev', MO.rev).catch(() => {}); // auf welchem Moodle-Stand die Eingaben aufbauen (siehe moodleStart)
     clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 2500);
     speicherStand('Daten in Moodle · wird gleich gespeichert …');
   }
@@ -1767,7 +1842,9 @@
         const fern = await moodleDatenLesen();
         if (fern && fern.rev !== MO.rev) {
           const wann = new Date(fern.rev).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-          if (!confirm('Auf einem anderen Gerät wurde am ' + wann + ' gespeichert.\n\nOK: den Stand von diesem Gerät speichern (der andere wird überschrieben).\nAbbrechen: den anderen Stand laden (die Änderungen hier gehen verloren).')) {
+          // Ein Stand ganz ohne Klassen (Start ohne Verbindung) ersetzt nie einen mit Klassen – dann ohne Rückfrage den aus Moodle laden
+          const hierLeer = !Object.keys(st.klassen).length && Object.keys(fern.zustand.klassen || {}).length > 0;
+          if (hierLeer || !confirm('Auf einem anderen Gerät wurde am ' + wann + ' gespeichert.\n\nOK: den Stand von diesem Gerät speichern (der andere wird überschrieben).\nAbbrechen: den anderen Stand laden (die Änderungen hier gehen verloren).')) {
             st = Object.assign(grund(), fern.zustand); MO.rev = fern.rev; MO.zuletzt = JSON.stringify(st); MO.fotoAuftraege.clear(); MO.origAuftraege.clear(); fotos.clear();
             await DB.loesch('kv', 'ausstehend').catch(() => {}); await DB.leeren('fotos').catch(() => {});
             await moodleFotosLaden(); if (!st.klassen[st.klasse]) st.klasse = klassenSortiert()[0] || null; gewaehlt = null; zeichne();
@@ -1781,11 +1858,10 @@
         const origJetzt = new Map(MO.origAuftraege);
         for (const [id, url] of origJetzt) auftraege.push({ pfad: ORIG_ORDNER, name: id + '.jpg', blob: url ? await (await fetch(url)).blob() : null });
         await MO.schreibe(auftraege);
-        MO.rev = rev; MO.zuletzt = jetzt;
+        MO.rev = rev; MO.zuletzt = jetzt; DB.schreib('kv', 'ausstehendRev', rev).catch(() => {});
         for (const [id, url] of fotosJetzt) {
           if (MO.fotoAuftraege.get(id) !== url) continue;
-          MO.fotoAuftraege.delete(id); DB.loesch('fotos', id).catch(() => {});
-          if (url) fotos.set(id, MO.adresse(FOTO_ORDNER, id + '.jpg') + '?v=' + rev);
+          MO.fotoAuftraege.delete(id); DB.loesch('fotos', id).catch(() => {}); // das Bild selbst bleibt im Arbeitsspeicher (seit Stand .34)
         }
         for (const [id, url] of origJetzt) { if (MO.origAuftraege.get(id) === url) { MO.origAuftraege.delete(id); DB.loesch('fotos', 'o:' + id).catch(() => {}); } }
         if (JSON.stringify(st) === MO.zuletzt) await DB.loesch('kv', 'ausstehend').catch(() => {});
@@ -1793,8 +1869,8 @@
       } while (MO.nochmal);
       speicherStand(fremdGeladen ? 'Daten in Moodle · Stand vom anderen Gerät geladen ' + uhrzeit() : 'Daten in Moodle · gespeichert ' + uhrzeit());
     } catch (e) {
-      const grund_ = e && e.message === 'anmelden' ? 'nicht bei Moodle angemeldet' : navigator.onLine === false ? 'offline' : (e && e.message) || 'Fehler';
-      speicherStand('⚠ Daten noch nicht in Moodle gespeichert (' + grund_ + ') – neuer Versuch in 30 s');
+      const lage = e && e.message === 'anmelden' ? 'anmelden' : await moodleLage();
+      speicherStand('⚠ Nur auf diesem Gerät gemerkt, noch nicht in Moodle (' + (lageText[lage] || (e && e.message) || 'Fehler') + ') – neuer Versuch alle 30 s');
       MO.timer = setTimeout(moodleSpeichern, 30000);
     } finally { MO.laeuft = false; }
   }
@@ -1804,25 +1880,33 @@
   }
   async function moodleStart() {
     document.body.classList.add('moodle'); speicherStand('Daten in Moodle · verbinde …');
-    let lokal = null, fern = null, fehler = null;
+    let lokal = null, basis = null, fern = null, fehler = null;
     try {
-      lokal = await DB.lies('kv', 'ausstehend');
+      lokal = await DB.lies('kv', 'ausstehend'); basis = await DB.lies('kv', 'ausstehendRev');
       for (const [k, v] of await DB.alle('fotos')) { if (k.startsWith('o:')) MO.origAuftraege.set(k.slice(2), v); else { fotos.set(k, v); MO.fotoAuftraege.set(k, v); } }
     } catch (e) { /* kein Zwischenspeicher */ }
     try { await MO.formular(); fern = await moodleDatenLesen(); if (fern) MO.rev = fern.rev; await moodleFotosLaden(); } catch (e) { fehler = e; }
     if (fern) st = Object.assign(grund(), fern.zustand);
     MO.zuletzt = JSON.stringify(st);
-    if (lokal && lokal.klassen) st = Object.assign(grund(), lokal); // noch nicht Gesendetes geht vor
+    if (lokal && lokal.klassen) {
+      st = Object.assign(grund(), lokal); // noch nicht Gesendetes geht vor …
+      if (typeof basis === 'number') MO.rev = basis; // … aber nur auf seinem Ausgangsstand: Wurde inzwischen woanders gespeichert, fragt moodleSpeichern nach (seit Stand .34)
+    }
     if (!st.klassen[st.klasse]) st.klasse = klassenSortiert()[0] || null;
     MO.bereit = true; zeichne();
     if (fehler) {
-      if (fehler.message === 'anmelden') moodleAnmeldeHinweis();
-      else banner('Moodle ist gerade nicht erreichbar (' + fehler.message + '). Du arbeitest mit dem Stand auf diesem Gerät; gespeichert wird, sobald Moodle wieder erreichbar ist.');
+      if (fehler.message === 'anmelden' || (await moodleLage()) === 'anmelden') moodleAnmeldeHinweis();
+      else banner('Moodle ist gerade nicht erreichbar (' + fehler.message + '). ' + (Object.keys(st.klassen).length
+        ? 'Du arbeitest mit dem Stand auf diesem Gerät; gespeichert wird, sobald Moodle wieder erreichbar ist.'
+        : 'Deine Klassen liegen in Moodle – bitte diese Seite neu laden, sobald Moodle wieder erreichbar ist.'));
       speicherStand('⚠ Daten noch nicht mit Moodle abgeglichen');
       if ((lokal && lokal.klassen) || MO.fotoAuftraege.size || MO.origAuftraege.size) MO.timer = setTimeout(moodleSpeichern, 30000);
     } else if ((lokal && lokal.klassen) || MO.fotoAuftraege.size || MO.origAuftraege.size) moodleMerken(true);
     else speicherStand(fern ? 'Daten in Moodle · geladen ' + uhrzeit() : 'Daten in Moodle · noch nichts gespeichert');
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && MO.timer) moodleSpeichern(); });
+    // Verbindung wieder da oder App wieder vorne: nicht bis zum nächsten 30-Sekunden-Versuch warten
+    const wiederDa = () => { if (MO.timer) moodleSpeichern(); if (MO.fotoOffen.size) fotosHolen(); };
+    window.addEventListener('online', wiederDa);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wiederDa(); else if (MO.timer) moodleSpeichern(); });
   }
 
   // Klasse aus einem Moodle-Kurs übernehmen (nur bewertbare Teilnehmer, wahlweise eine Gruppe)

@@ -78,7 +78,7 @@
   <span id="heuteZahl"></span>
   <span class="legende"><span class="lp da">●</span> anwesend · <span class="lp spaet">●</span> zeitweise weg ·<span class="lp weg">●</span> fehlt · <span class="lh">✓</span> heute bewertet</span>
   <span id="sicherungHinweis"></span>
-  <span class="rechts"><span id="speicherOrt">Daten liegen nur auf diesem Gerät</span><span id="stand" class="leise"></span></span>
+  <span class="rechts"><span id="fotoStand" class="warn"></span><span id="speicherOrt">Daten liegen nur auf diesem Gerät</span><span id="stand" class="leise"></span></span>
 </footer>
 
 <!-- Mehr … -->
@@ -217,6 +217,7 @@
       <input type="file" id="fotoKamera" accept="image/*" capture="environment" class="versteckt">
       <input type="file" id="fotoDatei" accept="image/*" class="versteckt">
     </div>
+    <p id="fotoHinweis" style="margin:0" hidden>⚠ Das Originalfoto in Moodle ist gerade nicht erreichbar (kein Internet oder Anmeldung abgelaufen). Nachbessern geht wieder, sobald Moodle erreichbar ist. Ein neues Foto kannst du trotzdem aufnehmen.</p>
     <div class="zuschnitt" id="zuschnitt" hidden>
       <canvas id="fotoCanvas" width="780" height="996"></canvas>
       <div class="kopf-zeile"><button type="button" id="fotoKopf">Kopf automatisch einpassen</button><span class="leise" id="fotoKopfInfo"></span></div>
