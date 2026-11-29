@@ -132,7 +132,9 @@ body.anwesenheit .nur-anwesenheit { display: flex !important; }
 /* Seit Stand .30 (Wunsch 27.11.2026 ~23:50: „Mach bei der Ansicht Anwesenheit das Datum rechts in die Details rein, damit oberhalb vom Sitzplan noch mehr Platz
    ist. und wir haben jetzt Platz für die Höhe der Köpfe …“): Datum, Zahlen, Schalter und Knöpfe oben in der Seitenspalte; der Sitzplan beginnt wie in „Bewerten“. */
 .seite > .anw-leiste { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--linie); gap: 8px 10px; }
-.seite > .anw-leiste #anwDatum { flex-basis: 100%; font-size: 17px; }
+.seite > .anw-leiste .anw-tag { flex-basis: 100%; }
+.seite > .anw-leiste #anwDatum { font-size: 17px; }
+.seite > .anw-leiste .anw-tag-aendern { flex-basis: 100%; font-weight: 600; }
 .seite > .anw-leiste #anwText { flex-basis: 100%; }
 .seite > .anw-leiste .anw-erfassen { flex-basis: 100%; font-weight: 600; }
 .seite > .anw-leiste > .leise { flex-basis: 100%; font-size: 13px; }
@@ -143,6 +145,23 @@ body.anwesenheit .nur-anwesenheit { display: flex !important; }
 .anw-hinweis-aus { display: none; }
 body.anw-ansehen .anw-hinweis-an, body.anw-ansehen #anwAlleDa { display: none; }
 body.anw-ansehen .anw-hinweis-aus { display: inline; }
+/* Tag wählen (seit Stand .37, Wunsch 29.11.2026): ‹ Datum ▾ › Heute; vergangener Tag gelb und nur zum Ansehen, bis „an diesem Tag ändern“ angehakt ist */
+.anw-tag { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.anw-tag button { padding: 6px 10px; }
+#anwTagZurueck, #anwTagVor { min-width: 40px; padding: 6px 0; font-size: 18px; line-height: 1.1; }
+#anwTagKnopf { display: inline-flex; align-items: baseline; gap: 6px; }
+body.anw-vergangen #anwTagKnopf { background: var(--warn-weich); border-color: var(--warn); color: var(--warn); }
+.anw-tag-aendern input { accent-color: var(--warn); }
+.anw-hinweis-gesperrt { display: none; }
+body.anw-gesperrt .anw-hinweis-an, body.anw-gesperrt .anw-hinweis-aus, body.anw-gesperrt #anwAlleDa { display: none; }
+body.anw-gesperrt .anw-hinweis-gesperrt { display: inline; }
+.tage-liste { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; overflow: auto; margin-top: 8px; }
+.tage-tag { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--leise); }
+.tage-zeile { display: grid; grid-template-columns: 13.5em 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; text-align: left; }
+.tage-zeile.an { border-color: var(--akzent); background: var(--akzent-weich); }
+.tz-zeit { color: var(--leise); font-variant-numeric: tabular-nums; } /* 13.5em: zwei Stunden passen in eine Zeile */
+.tz-zahl { color: var(--leise); white-space: nowrap; }
+@media (max-width: 560px) { .tage-zeile { grid-template-columns: 1fr auto; } .tz-zeit { grid-column: 1 / -1; } }
 .anw { display: none; }
 body.anwesenheit .anw { display: grid; place-items: center; position: absolute; top: -9px; right: -9px; min-width: 30px; height: 30px; padding: 0 7px; border-radius: 15px; color: #fff; font-weight: 700; font-size: 15px; background: var(--grau); box-shadow: 0 1px 3px rgba(0,0,0,.25); white-space: nowrap; z-index: 2; }
 body.anwesenheit .anw-da .anw { background: var(--gruen); }

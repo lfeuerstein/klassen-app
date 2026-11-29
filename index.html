@@ -58,11 +58,15 @@
     <div id="sitzplan">
       <!-- Leiste der Anwesenheit: steht seit Stand .30 bei angedockter Seitenspalte oben in der Seitenspalte (app.js zeichneSeite), sonst hier über dem Sitzplan -->
       <div class="anw-leiste nur-anwesenheit" id="anwLeiste">
-        <b id="anwDatum"></b><span id="anwText"></span>
+        <!-- Tag wählen (Wunsch 29.11.2026): ‹ › = voriger/nächster Unterrichtstag dieser Klasse, Datum antippen = Liste „Gehaltene Stunden“ aller Klassen -->
+        <span class="anw-tag"><button type="button" id="anwTagZurueck" aria-label="Voriger Unterrichtstag" title="Voriger Unterrichtstag dieser Klasse">‹</button><button type="button" id="anwTagKnopf" title="Gehaltene Stunden: Tag und Klasse wählen"><b id="anwDatum"></b> <span aria-hidden="true">▾</span></button><button type="button" id="anwTagVor" aria-label="Nächster Unterrichtstag" title="Nächster Unterrichtstag dieser Klasse">›</button><button type="button" id="anwTagHeute" hidden>Heute</button></span>
+        <span id="anwText"></span>
+        <label class="schalter anw-tag-aendern" id="anwTagAendernL" hidden title="Anwesenheit an diesem vergangenen Tag nachtragen oder korrigieren"><input type="checkbox" id="anwTagAendern"> an diesem Tag ändern</label>
         <label class="schalter anw-erfassen" title="An: Bild antippen wechselt die Anwesenheit. Aus: Bild antippen zeigt nur die Details, der Status bleibt."><input type="checkbox" id="anwErfassen" checked> Anwesenheit erfassen</label>
         <button id="anwAlleDa">Alle offenen: anwesend</button><button id="untisKnopf" class="haupt">Liste für WebUntis …</button>
         <span class="leise anw-hinweis-an">Bild antippen: ? → ✓ anwesend → ✕ fehlt → 🕘 kam später (jetzt) → ? wieder offen. Uhrzeiten (kam später, ging früher, zwischendurch weg) rechts unter „Heute“.</span>
         <span class="leise anw-hinweis-aus">„Anwesenheit erfassen“ ist aus: Bild antippen zeigt nur die Anwesenheit und die Fehlzeiten, der Status bleibt.</span>
+        <span class="leise anw-hinweis-gesperrt">Vergangener Tag: Bild antippen zeigt nur, wer da war. Nachtragen oder korrigieren: „an diesem Tag ändern“ anhaken.</span>
       </div>
       <div class="plaetze" id="plaetze"></div>
       <!-- Sicht des Lehrers (Wunsch 27.11.2026): Tafel und Lehrerpult unten, vorderste Reihe direkt darüber -->
@@ -287,9 +291,20 @@
 
 <!-- Anwesenheit heute mit Uhrzeiten (Wunsch 27.11.2026: Abwesenheit mit Start- und Endzeitpunkt) – Tipp auf das Zeichen oben rechts an der Kachel -->
 <dialog id="anwDlg">
-  <div class="dk"><h3>Anwesenheit heute: <span id="anwDlgName"></span></h3></div>
+  <div class="dk"><h3>Anwesenheit <span id="anwDlgTag">heute</span>: <span id="anwDlgName"></span></h3></div>
   <div class="di" id="anwDlgInhalt"></div>
   <div class="df"><button data-zu class="haupt">Fertig</button></div>
+</dialog>
+
+<!-- Gehaltene Stunden (Wunsch 29.11.2026 ~19:37: „… die Tage, wo Unterricht war, dass ich die dann anwählen kann und schauen, wer war wann da.“ – „Wobei es eigentlich
+     für mich reicht, die gehaltenen Stunden zu sehen.“): Tage mit Stunden aus WebUntis oder erfasster Anwesenheit, alle Klassen, neueste zuerst; Tipp = Klasse und Tag -->
+<dialog id="tageDlg">
+  <div class="dk"><h3>Gehaltene Stunden</h3></div>
+  <div class="di">
+    <label class="schalter"><input type="checkbox" id="tageNurKlasse"> nur <span id="tageKlasse"></span></label>
+    <div id="tageListe" class="tage-liste"></div>
+  </div>
+  <div class="df"><button id="tageHeute">Heute</button><button data-zu class="haupt">Schließen</button></div>
 </dialog>
 
 <!-- Moodle-Fassung: Schüleransicht (Wunsch 27.11.2026) – in welchem Kurs die Bewertungen so gezeigt werden, wie der Schüler sie sieht -->

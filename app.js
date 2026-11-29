@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-11-29.36';
+  const STAND = '2026-11-29.37';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -93,18 +93,32 @@
   const zwei = (n) => String(n).padStart(2, '0');
   const tagKey = (t = new Date()) => t.getFullYear() + '-' + zwei(t.getMonth() + 1) + '-' + zwei(t.getDate());
   const uhrzeit = (t = new Date()) => zwei(t.getHours()) + ':' + zwei(t.getMinutes());
-  const anwTag = (d, tk = tagKey()) => ((d && d.anwesenheit) || {})[tk] || {};
+  // Tag wählen in „Anwesenheit“ (seit Stand .37, Wunsch 29.11.2026 ~19:37: „Für die Anwesenheit sollte man auch die Tage wählen können. Im Prinzip für jede Klasse
+  // dann die Tage, wo Unterricht war, dass ich die dann anwählen kann und schauen, wer war wann da.“ – „Wobei es eigentlich für mich reicht, die gehaltenen Stunden
+  // zu sehen. die erfasse ich ja sowieso.“): anwWahl = gewählter vergangener Tag (null = heute), nur in dieser Sitzung und nur in „Anwesenheit“ – „Bewerten“ zeigt
+  // immer heute. Vergangene Tage nur ansehen, bis der Haken „an diesem Tag ändern“ gesetzt ist (anwFrei = dieser Tag).
+  let anwWahl = null, anwFrei = null, anwHinweisTag = null;
+  const anwTk = () => (modus === 'anwesenheit' && anwWahl) || tagKey();
+  const anwVergangen = () => anwTk() !== tagKey();
+  const anwGesperrt = () => anwVergangen() && anwFrei !== anwTk();
+  const anwTag = (d, tk = anwTk()) => ((d && d.anwesenheit) || {})[tk] || {};
   const anwHeute = (id) => anwTag(kd())[id] || null;
+  // Gehaltene Stunden = Tage mit Stunden aus WebUntis oder mit erfasster Anwesenheit (bis heute)
+  const gehalteneTage = (d) => {
+    const u = (d && d.unterricht) || {}, a = (d && d.anwesenheit) || {}, heute = tagKey();
+    return [...new Set([...Object.keys(u).filter((t) => (u[t] || []).length), ...Object.keys(a).filter((t) => Object.keys(a[t] || {}).length)])].filter((t) => t <= heute).sort();
+  };
   // Zeitweise abwesend (Wunsch 27.11.2026 ~14:47–14:49: „Wie lässt sich bei der Anwesenheit dann die Uhrzeit verstellen, wenn der Schüler zu einem anderen
   // Zeitpunkt gekommen ist oder auch berücksichtigen müssen wir, wenn er früher geht?“ – „Es muss also die Abwesenheit mit Start- und Endzeitpunkt eingetragen
   // werden können.“): s 'spaet' heißt seit Stand .26 „zeitweise abwesend“ und trägt Zeiträume ab = [{ von, bis }] ('HH:MM'; von leer = ab Unterrichtsbeginn
   // = kam später, bis leer = bis Unterrichtsende = ging früher). Alte Einträge { s: 'spaet', t } = kam um t. t bleibt für ältere App-Stände gesetzt.
   function anwSetzen(id, s, ab) {
     const d = kd(); if (!d) return;
-    d.anwesenheit = d.anwesenheit || {}; const tk = tagKey(); const tg = (d.anwesenheit[tk] = d.anwesenheit[tk] || {});
+    d.anwesenheit = d.anwesenheit || {}; const tk = anwTk(); const tg = (d.anwesenheit[tk] = d.anwesenheit[tk] || {});
     if (!s) { delete tg[id]; return; }
     if (s !== 'spaet') { tg[id] = { s, t: null, um: Date.now() }; return; }
-    const z = (ab && ab.length ? ab : [{ von: null, bis: uhrzeit() }]).map((x) => ({ von: x.von || null, bis: x.bis || null }));
+    // an einem vergangenen Tag gibt es kein „jetzt“: Zeitraum offen lassen, die Uhrzeit trägt der Lehrer rechts ein
+    const z = (ab && ab.length ? ab : [{ von: null, bis: anwVergangen() ? null : uhrzeit() }]).map((x) => ({ von: x.von || null, bis: x.bis || null }));
     z.sort((a, b) => String(a.von || '').localeCompare(String(b.von || '')));
     tg[id] = { s, ab: z, t: z[0].bis || z[0].von || null, um: Date.now() };
   }
@@ -233,9 +247,10 @@
     const box = document.createElement('div'); box.className = 'anw-editor';
     const a = anwHeute(s.id);
     const aw = document.createElement('div'); aw.className = 'anw-wahl';
-    const al = document.createElement('b'); al.textContent = 'Heute:'; aw.append(al);
+    const al = document.createElement('b'); al.textContent = anwVergangen() ? tagText(anwTk()) + ':' : 'Heute:'; aw.append(al);
+    const zu = anwGesperrt(); // vergangener Tag ohne Haken „an diesem Tag ändern“: nur ansehen (seit Stand .37)
     for (const [w, t] of [['da', 'anwesend'], ['spaet', 'zeitweise abwesend'], ['weg', 'abwesend']]) {
-      const bt = document.createElement('button'); bt.textContent = t; bt.className = 'anw-' + w + (a && a.s === w ? ' an' : '');
+      const bt = document.createElement('button'); bt.textContent = t; bt.className = 'anw-' + w + (a && a.s === w ? ' an' : ''); bt.disabled = zu;
       bt.addEventListener('click', () => { anwSetzen(s.id, a && a.s === w ? null : w); nachher(); }); aw.append(bt);
     }
     box.append(aw);
@@ -249,7 +264,8 @@
       const b = document.createElement('input'); b.type = 'time'; b.value = z.bis || ''; b.title = 'leer = bis Unterrichtsende (ging früher)'; b.setAttribute('aria-label', 'weg bis');
       v.addEventListener('change', () => { z.von = v.value || null; speichern(); });
       b.addEventListener('change', () => { z.bis = b.value || null; speichern(); });
-      const x = document.createElement('button'); x.className = 'leise-knopf'; x.textContent = '✕'; x.title = 'Diesen Zeitraum löschen';
+      v.disabled = b.disabled = zu;
+      const x = document.createElement('button'); x.className = 'leise-knopf'; x.textContent = '✕'; x.title = 'Diesen Zeitraum löschen'; x.hidden = zu;
       x.addEventListener('click', () => { zs.splice(i, 1); if (zs.length) speichern(); else { anwSetzen(s.id, 'da'); nachher(); } });
       const t = document.createElement('span'); t.className = 'anw-zr-text'; t.textContent = zeitraumText(z);
       r.append('weg von ', v, ' bis ', b, x, t); liste.append(r);
@@ -259,6 +275,7 @@
     if (offen) { const k = document.createElement('button'); k.textContent = 'kam zurück (jetzt)'; k.addEventListener('click', () => { offen.bis = uhrzeit(); speichern(); }); plus.append(k); }
     const g = document.createElement('button'); g.textContent = '+ ging (jetzt)'; g.title = 'Neuer Zeitraum ab jetzt – „kam zurück“ trägt später das Ende ein';
     g.addEventListener('click', () => { zs.push({ von: uhrzeit(), bis: null }); speichern(); }); plus.append(g);
+    plus.hidden = anwVergangen(); // „jetzt“ gibt es nur heute
     const h = document.createElement('div'); h.className = 'leise'; h.style.fontSize = '12px'; h.textContent = 'Leeres „von“ = ab Unterrichtsbeginn (kam später), leeres „bis“ = bis Unterrichtsende (ging früher).';
     box.append(liste, plus, h);
     return box;
@@ -266,7 +283,8 @@
   let anwDlgS = null;
   function anwDlgZeichnen() {
     const s = anwDlgS && finde(anwDlgS.id); if (!s) return;
-    $('anwDlgName').textContent = s.name; const i = $('anwDlgInhalt'); i.innerHTML = '';
+    $('anwDlgName').textContent = s.name; $('anwDlgTag').textContent = anwVergangen() ? 'am ' + tagText(anwTk()) : 'heute';
+    const i = $('anwDlgInhalt'); i.innerHTML = '';
     i.append(anwEditor(s, () => { zeichne(); anwDlgZeichnen(); }));
   }
   function anwDlgOeffnen(s) { anwDlgS = s; anwDlgZeichnen(); $('anwDlg').showModal(); }
@@ -622,8 +640,13 @@
       kurz.className = 'anw-kurz'; kurz.textContent = '✓ ' + zahl.da + ' · 🕘 ' + zahl.spaet + ' · ✕ ' + zahl.weg + ' · ? ' + offen;
       $('anwText').append(lang, kurz);
     }
-    $('anwDatum').textContent = new Date().toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+    $('anwDatum').textContent = new Date(anwTk() + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
     $('anwErfassen').checked = anwErfassen(); document.body.classList.toggle('anw-ansehen', !anwErfassen());
+    // Tag wählen (seit Stand .37): ‹ › = voriger/nächster Unterrichtstag dieser Klasse, „Heute“ zurück; vergangener Tag = gelb, nur ansehen bis zum Haken
+    const verg = anwVergangen();
+    $('anwTagZurueck').disabled = !anwNachbar(-1); $('anwTagVor').disabled = !anwNachbar(1); $('anwTagHeute').hidden = !verg;
+    $('anwTagAendernL').hidden = !verg || !anwErfassen(); $('anwTagAendern').checked = verg && anwFrei === anwTk();
+    document.body.classList.toggle('anw-vergangen', verg); document.body.classList.toggle('anw-gesperrt', anwGesperrt() && anwErfassen());
     const hatDaten = Object.values(st.klassen).some((k) => Object.values(k.protokoll).some((l) => l.length));
     const h = $('sicherungHinweis'); h.className = ''; h.textContent = '';
     if (hatDaten && !IN_MOODLE) { // in der Moodle-Fassung liegen die Daten schon in Moodle, eine Sicherungsdatei gibt es dort nicht
@@ -641,7 +664,8 @@
   // Anwesenheit sieht man dann einfach jeweils die Fehlzeiten der Vergangenheit.“ – hebt „Seitenspalte nur in Bewerten“ von Stand .22 für „Anwesenheit“ auf).
   // Inhalt: Foto und Name, Anwesenheit heute mit Uhrzeiten, Fehlzeiten bisher in zwei Zeilen (ganze Stunden / minutenweise).
   function zeichneAnwSeite(s) {
-    if (!s) { seite.insertAdjacentHTML('beforeend', '<div class="leer">' + (!kd() ? '' : anwErfassen() ? 'Ein Gesicht antippen: Anwesenheit wechseln<br>und hier die Fehlzeiten sehen.<br><br>Zeichen oben rechts antippen:<br>nur ansehen, nichts ändern.'
+    if (!s) { seite.insertAdjacentHTML('beforeend', '<div class="leer">' + (!kd() ? '' : anwErfassen() && anwGesperrt() ? 'Ein Gesicht antippen:<br>hier sehen, ob er an diesem Tag da war,<br>und seine Fehlzeiten.<br><br>Nachtragen oder korrigieren:<br>oben „an diesem Tag ändern“.'
+      : anwErfassen() ? 'Ein Gesicht antippen: Anwesenheit wechseln<br>und hier die Fehlzeiten sehen.<br><br>Zeichen oben rechts antippen:<br>nur ansehen, nichts ändern.'
       : 'Ein Gesicht antippen:<br>hier Anwesenheit und Fehlzeiten sehen.<br><br>Zum Erfassen oben<br>„Anwesenheit erfassen“ einschalten.') + '</div>'); return; }
     const kopf = document.createElement('div'); kopf.className = 'kopf';
     const b = bildEl(s); b.title = 'Foto aufnehmen oder ändern'; b.addEventListener('click', () => fotoOeffnen(s));
@@ -889,7 +913,10 @@
       else if (modus === 'anwesenheit') {
         // Zeichen oben rechts / Fehlzahl oben links: nur auswählen – Uhrzeiten und Fehlzeiten stehen seit Stand .29 in der Seitenspalte (vorher Fenster)
         // „Anwesenheit erfassen“ aus (seit Stand .30): auch der Tipp aufs Bild wählt nur aus, der Status bleibt
-        if (z.zeichen || !anwErfassen()) { gewaehlt = z.id; zeichne(); return; }
+        if (z.zeichen || !anwErfassen() || anwGesperrt()) {
+          if (anwErfassen() && anwGesperrt() && !z.zeichen && anwHinweisTag !== anwTk()) { anwHinweisTag = anwTk(); zeigeMeldung('Vergangener Tag: nur ansehen. Zum Nachtragen oder Korrigieren oben „an diesem Tag ändern“ anhaken.'); }
+          gewaehlt = z.id; zeichne(); return;
+        }
         const a = anwHeute(z.id); anwSetzen(z.id, ANW_FOLGE[a ? a.s : 'offen']); gewaehlt = z.id; zeichne();
         const k = document.querySelector('#plaetze .karte[data-id="' + z.id + '"], #ablage .karte[data-id="' + z.id + '"]'); if (k) k.classList.add('blitz');
       }
@@ -951,7 +978,11 @@
   });
 
   // ---------- Werkzeugleiste ----------
-  $('klasse').addEventListener('change', (e) => { st.klasse = e.target.value; gewaehlt = null; zeichne(); });
+  $('klasse').addEventListener('change', (e) => {
+    st.klasse = e.target.value; gewaehlt = null;
+    if (anwWahl && !gehalteneTage(kd()).includes(anwWahl)) { anwWahl = null; anwFrei = null; } // an dem Tag hatte diese Klasse keinen Unterricht → heute
+    zeichne();
+  });
   document.querySelectorAll('.modus button').forEach((b) => b.addEventListener('click', () => {
     modus = b.dataset.m; document.querySelectorAll('.modus button').forEach((x) => x.classList.toggle('an', x === b));
     document.body.classList.toggle('bearbeiten', modus === 'bearbeiten');
@@ -962,9 +993,62 @@
   }));
   $('anwErfassen').addEventListener('change', (e) => { if (e.target.checked) delete st.anwErfassen; else st.anwErfassen = false; zeichne(); });
   $('anwAlleDa').addEventListener('click', () => {
-    const d = kd(); if (!d || !anwErfassen()) return; let n = 0;
+    const d = kd(); if (!d || !anwErfassen() || anwGesperrt()) return; let n = 0;
     for (const s of d.schueler) if (!anwHeute(s.id)) { anwSetzen(s.id, 'da'); n++; }
     zeichne(); zeigeMeldung(n + ' Schüler als anwesend eingetragen.');
+  });
+
+  // ---------- Tag wählen in „Anwesenheit“ (seit Stand .37, Wunsch 29.11.2026, siehe anwWahl): ‹ › je Klasse, Liste „Gehaltene Stunden“ über alle Klassen ----------
+  function anwNachbar(r) { // voriger (r < 0) bzw. nächster Unterrichtstag dieser Klasse; heute zählt immer als letzter Tag
+    const t = [...new Set([...gehalteneTage(kd()), tagKey()])].sort(), j = anwTk();
+    return r < 0 ? t.filter((x) => x < j).pop() : t.find((x) => x > j);
+  }
+  function anwTagWaehlen(tk, id) {
+    if (id && st.klassen[id] && id !== st.klasse) st.klasse = id;
+    anwWahl = tk && tk < tagKey() ? tk : null; anwFrei = null; gewaehlt = null;
+    if ($('tageDlg').open) $('tageDlg').close();
+    zeichne();
+  }
+  function zeichneTage() {
+    const l = $('tageListe'), nur = $('tageNurKlasse').checked, heute = tagKey(), jetzt = anwTk(), zeilen = [];
+    l.innerHTML = ''; $('tageKlasse').textContent = kd() ? kd().name : '';
+    for (const id of klassenSortiert()) {
+      if (nur && id !== st.klasse) continue;
+      const d = st.klassen[id];
+      for (const tk of gehalteneTage(d)) zeilen.push({ id, d, tk, zeit: ((d.unterricht || {})[tk] || []).filter((x) => x.von).map((x) => x.von + (x.bis ? '–' + x.bis : '')) });
+    }
+    zeilen.sort((a, b) => b.tk.localeCompare(a.tk) || String(a.zeit[0] || '').localeCompare(String(b.zeit[0] || '')) || a.d.name.localeCompare(b.d.name, 'de'));
+    let vorher = null;
+    for (const z of zeilen) {
+      if (z.tk !== vorher) {
+        const h = document.createElement('div'); h.className = 'tage-tag'; vorher = z.tk;
+        h.textContent = new Date(z.tk + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }) + (z.tk === heute ? ' (heute)' : '');
+        l.append(h);
+      }
+      const tg = (z.d.anwesenheit || {})[z.tk] || {}, n = { da: 0, spaet: 0, weg: 0 };
+      for (const s of z.d.schueler) { const e = tg[s.id]; if (e && e.s in n) n[e.s]++; }
+      const offen = z.d.schueler.length - n.da - n.spaet - n.weg;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'tage-zeile' + (z.id === st.klasse && z.tk === jetzt ? ' an' : '');
+      const zeit = document.createElement('span'); zeit.className = 'tz-zeit'; zeit.textContent = z.zeit.join(', ') || '–';
+      const name = document.createElement('b'); name.className = 'tz-name'; name.textContent = z.d.name;
+      const zahl = document.createElement('span'); zahl.className = 'tz-zahl';
+      zahl.textContent = n.da + n.spaet + n.weg ? '✓ ' + n.da + ' · 🕘 ' + n.spaet + ' · ✕ ' + n.weg + (offen ? ' · ? ' + offen : '') : 'nichts erfasst';
+      b.append(zeit, name, zahl); b.addEventListener('click', () => anwTagWaehlen(z.tk, z.id)); l.append(b);
+    }
+    if (!zeilen.length) l.innerHTML = '<p class="leise">Noch keine gehaltenen Stunden. Sobald du in einer Klasse die Anwesenheit erfasst (oder Stunden aus WebUntis übernommen sind), stehen die Tage hier.</p>';
+  }
+  $('anwTagZurueck').addEventListener('click', () => { const t = anwNachbar(-1); if (t) anwTagWaehlen(t); });
+  $('anwTagVor').addEventListener('click', () => { const t = anwNachbar(1); if (t) anwTagWaehlen(t); });
+  $('anwTagHeute').addEventListener('click', () => anwTagWaehlen(null));
+  $('anwTagKnopf').addEventListener('click', () => { zeichneTage(); $('tageDlg').showModal(); const a = $('tageListe').querySelector('.an'); if (a) a.scrollIntoView({ block: 'center' }); });
+  $('tageNurKlasse').addEventListener('change', zeichneTage);
+  $('tageHeute').addEventListener('click', () => anwTagWaehlen(null));
+  $('anwTagAendern').addEventListener('change', (e) => { anwFrei = e.target.checked ? anwTk() : null; zeichne(); });
+  // Lag die App länger im Hintergrund (z. B. bis zur nächsten Stunde), steht sie wieder auf heute – sonst landete die neue Anwesenheit am alten Tag
+  let verstecktSeit = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') { verstecktSeit = Date.now(); return; }
+    if (anwWahl && verstecktSeit && Date.now() - verstecktSeit > 30 * 60000) { anwWahl = null; anwFrei = null; zeichne(); }
   });
 
   // ---------- Liste für WebUntis (Wunsch 27.11.2026): Anwesenheit in der Reihenfolge von WebUntis, zum Übertragen von Hand ----------
@@ -995,6 +1079,7 @@
     if (!tage.includes(tagKey())) tage.unshift(tagKey());
     const sel = $('untisTag'); sel.innerHTML = '';
     for (const t of tage) sel.append(new Option(new Date(t + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }) + (t === tagKey() ? ' (heute)' : ''), t));
+    if (tage.includes(anwTk())) sel.value = anwTk(); // der in „Anwesenheit“ gewählte Tag (seit Stand .37)
     $('untisNamen').value = '';
     $('untisInfo').textContent = (d.untisReihenfolge || []).length ? 'Reihenfolge aus WebUntis ist gespeichert.' : 'Sortiert nach Nachnamen.';
     zeichneUntis(); $('untisDlg').showModal();
