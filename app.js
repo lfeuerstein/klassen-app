@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-11-29.35';
+  const STAND = '2026-11-29.36';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -350,6 +350,8 @@
 
   // ---------- Zeichnen ----------
   let modus = 'bewerten', gewaehlt = null;
+  const rueck = new Map(), RUECK_MAX = 30; // Rückgängig beim Umsetzen: „Klasse|Raum“ → letzte Umsetzungen (seit Stand .36, siehe umsetzen())
+  const rueckSchluessel = () => (st.klasse || '') + '|' + ((kd() && kd().raum) || '');
   const plaetzeEl = $('plaetze'), ablageEl = $('ablage'), seite = $('seite');
   // Bearbeitungsstand: eingebettete Perlenkette (bleibt in der Seitenspalte stehen, damit sie nicht bei jedem Zeichnen neu lädt) und die Zahlen je Moodle-Konto
   const standBox = document.createElement('div'); standBox.className = 'stand-box'; standBox.hidden = true;
@@ -465,6 +467,7 @@
     nachruesten();
     zeichneKlassenwahl();
     const d = kd();
+    rueckStand();
     $('start').hidden = !!d; $('sitzplan').hidden = !d;
     if (!d) { gewaehlt = null; document.body.classList.remove('seite-offen'); zeichneSeite(); zeichneFuss(); einpassen(); return; }
     $('reihen').value = d.reihen; $('spalten').value = d.spalten;
@@ -895,17 +898,57 @@
     z.geist.remove(); z.k.classList.remove('wird-gezogen');
     const ziel = e.type === 'pointerup' ? zielUnter(e.clientX, e.clientY) : null; markiere(null);
     if (!ziel) return;
-    const d = kd(), alt = platzVon(z.id);
-    if (ziel.dataset.ablage) { if (alt) delete d.plaetze[alt]; }
+    const d = kd(), alt = platzVon(z.id), name = (id) => (d.schueler.find((s) => s.id === id) || {}).name || '?';
+    const nr = (p) => p.slice(1).replace('p', '.'), ohne = ' wieder in „Noch ohne Platz“'; // 'r2p3' → '2.3'
+    if (ziel.dataset.ablage) { if (alt) umsetzen(d, [alt], () => { delete d.plaetze[alt]; }, name(z.id) + ' wieder auf Platz ' + nr(alt)); }
     else {
       const neu = ziel.dataset.platz; if (neu === alt) return;
-      const dort = d.plaetze[neu]; if (alt) delete d.plaetze[alt]; d.plaetze[neu] = z.id; if (dort && alt) d.plaetze[alt] = dort;
-      const name = (id) => (d.schueler.find((s) => s.id === id) || {}).name || '?';
-      if (dort) zeigeMeldung(alt ? name(z.id) + ' und ' + name(dort) + ' haben die Plätze getauscht.' : name(z.id) + ' sitzt jetzt auf dem Platz von ' + name(dort) + '; ' + name(dort) + ' liegt in der Ablage.');
+      const dort = d.plaetze[neu];
+      umsetzen(d, alt ? [alt, neu] : [neu], () => { if (alt) delete d.plaetze[alt]; d.plaetze[neu] = z.id; if (dort && alt) d.plaetze[alt] = dort; },
+        alt ? (dort ? name(z.id) + ' und ' + name(dort) + ' wieder auf ihren alten Plätzen' : name(z.id) + ' wieder auf Platz ' + nr(alt))
+          : (dort ? name(dort) + ' wieder auf Platz ' + nr(neu) + ', ' + name(z.id) + ohne : name(z.id) + ohne));
+      if (dort) zeigeMeldung((alt ? name(z.id) + ' und ' + name(dort) + ' haben die Plätze getauscht.' : name(z.id) + ' sitzt jetzt auf dem Platz von ' + name(dort) + '; ' + name(dort) + ' liegt in der Ablage.') + ' Falsch? Der Zurück-Pfeil oben rechts stellt es zurück.');
     }
     zeichne();
   };
   document.addEventListener('pointerup', ende); document.addEventListener('pointercancel', ende);
+
+  // ---------- Rückgängig beim Umsetzen (Wunsch 29.11.2026 ~07:00: „Wenn ich auf dem iPad einen Schüler verschoben habe und es vielleicht falsch war,
+  // dann soll es auch eine rückgängige Taste geben.“) – je Klasse und Raum die letzten RUECK_MAX Umsetzungen, nur im Arbeitsspeicher dieses Geräts (nach dem
+  // Neuladen ist die Liste leer). Gemerkt werden nur die Plätze, die sich geändert haben (vorher/nachher). Zurückgestellt wird nur, wenn genau diese Plätze noch
+  // so stehen und keiner der Schüler inzwischen woanders sitzt – hat z. B. der Abgleich mit dem anderen Gerät dort etwas geändert, bleibt der Sitzplan, wie er ist.
+  function umsetzen(d, plaetze, aendern, text) {
+    const vorher = {}, nachher = {}; for (const p of plaetze) vorher[p] = d.plaetze[p] || null;
+    aendern();
+    let anders = false; for (const p of plaetze) { nachher[p] = d.plaetze[p] || null; if (nachher[p] !== vorher[p]) anders = true; }
+    if (!anders) return;
+    const k = rueckSchluessel(), l = rueck.get(k) || []; l.push({ vorher, nachher, text }); if (l.length > RUECK_MAX) l.shift(); rueck.set(k, l);
+  }
+  function rueckgaengig() {
+    const d = kd(), l = rueck.get(rueckSchluessel()); if (!d || !l || !l.length) return;
+    const s = l.pop(), ps = Object.keys(s.vorher);
+    const steht = ps.every((p) => (d.plaetze[p] || null) === s.nachher[p]);
+    const woanders = ps.some((p) => s.vorher[p] && Object.keys(d.plaetze).some((q) => !ps.includes(q) && d.plaetze[q] === s.vorher[p]));
+    if (!steht || woanders) {
+      l.length = 0; zeichne();
+      zeigeMeldung('Der Sitzplan hat sich inzwischen anders geändert (z. B. durch das andere Gerät) – das Umsetzen lässt sich nicht mehr rückgängig machen. Bitte von Hand zurückziehen.');
+      return;
+    }
+    for (const p of ps) { if (s.vorher[p]) d.plaetze[p] = s.vorher[p]; else delete d.plaetze[p]; }
+    zeichne(); zeigeMeldung('Rückgängig: ' + s.text + '.');
+  }
+  function rueckStand() {
+    const l = rueck.get(rueckSchluessel()), b = $('rueckKnopf'), n = (l && l.length) || 0;
+    b.disabled = !kd() || !n;
+    b.title = b.disabled ? 'Rückgängig: noch nichts umgesetzt' : 'Rückgängig: ' + l[n - 1].text + (n > 1 ? ' (noch ' + (n - 1) + ' Schritte davor)' : '');
+  }
+  $('rueckKnopf').addEventListener('click', rueckgaengig);
+  document.addEventListener('keydown', (e) => { // am Notebook auch Strg+Z bzw. ⌘Z – nicht in Eingabefeldern und offenen Fenstern
+    if ((e.key || '').toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable], dialog')) return;
+    if (document.querySelector('dialog[open]')) return;
+    e.preventDefault(); rueckgaengig();
+  });
 
   // ---------- Werkzeugleiste ----------
   $('klasse').addEventListener('change', (e) => { st.klasse = e.target.value; gewaehlt = null; zeichne(); });

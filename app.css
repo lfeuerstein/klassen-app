@@ -104,6 +104,18 @@ body.eng #sitzplan > .anw-leiste > .leise, body.eng .werkzeug .nur-bearbeiten > 
 /* Vollbild (Wunsch 27.11.2026) */
 #vollbildKnopf { padding: 8px 11px; display: inline-grid; place-items: center; }
 #vollbildKnopf.an { background: var(--akzent-weich); border-color: var(--akzent); color: var(--akzent); }
+/* Rückgängig beim Umsetzen (Wunsch 29.11.2026); auf dem iPad quer nur das Zeichen. Damit die Kopfleiste dort einzeilig bleibt, auch mit Raumwahl (Akte 27.11.:
+   „Kopfleiste bleibt bei 1080 px einzeilig“; gemessen 29.11.: sonst 16 px zu breit), rücken Betriebsarten und rechte Knopfgruppe etwas zusammen – zusammen
+   spart das mehr, als der neue Knopf braucht. */
+#rueckKnopf { padding: 8px 11px; display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 1200px) {
+  #rueckKnopf { padding: 8px; } #rueckKnopf .r-lang { display: none; }
+  .werkzeug .rechts { gap: 6px; }
+  .modus button { padding-left: 10px; padding-right: 10px; }
+}
+/* In „Sitzplan bearbeiten“ auf schmalen Bildschirmen (iPad quer) die rechte Knopfgruppe oben lassen wie in den anderen Betriebsarten, die Bearbeiten-Knöpfe
+   darunter – sonst rutschte die Gruppe mit dem Rückgängig-Knopf in eine dritte Zeile und nahm dem Sitzplan 50 px (gemessen 29.11.2026 bei 1080 × 810). */
+@media (max-width: 1200px) { body.bearbeiten .werkzeug > .nur-bearbeiten { order: 1; } }
 /* Durchgänge zwischen den Tischen */
 .gang { border-radius: 6px; }
 .gang.an { background: repeating-linear-gradient(45deg, transparent 0 7px, var(--linie) 7px 9px); }

@@ -33,6 +33,8 @@
     <span class="leise">Zwischen zwei Tische tippen: dieses Stück wird Durchgang (ein/aus)</span>
   </span>
   <div class="rechts">
+    <!-- Rückgängig beim Umsetzen (Wunsch 29.11.2026); immer da, ausgegraut, solange nichts umgesetzt wurde – so springt die Kopfleiste nicht -->
+    <button id="rueckKnopf" disabled title="Rückgängig: noch nichts umgesetzt" aria-label="Rückgängig"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5L2 6.5l4 4"/><path d="M2 6.5h8.5a5 5 0 0 1 0 10H7"/></svg><span class="r-lang">Rückgängig</span></button>
     <label class="schalter"><input type="checkbox" id="notenZeigen"> Noten zeigen</label>
     <button id="vollbildKnopf" title="Vollbild" aria-label="Vollbild"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5"/></svg></button>
     <button id="menueKnopf">Mehr …</button>
