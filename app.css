@@ -157,7 +157,9 @@ body.anw-gesperrt .anw-hinweis-an, body.anw-gesperrt .anw-hinweis-aus, body.anw-
 body.anw-gesperrt .anw-hinweis-gesperrt { display: inline; }
 .tage-liste { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; overflow: auto; margin-top: 8px; }
 .tage-tag { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--leise); }
-.tage-zeile { display: grid; grid-template-columns: 13.5em 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; text-align: left; }
+.tage-zeile { display: grid; grid-template-columns: 13.5em 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; text-align: left; flex: none; }
+/* flex: none (Stand .38, iPhone-Messung 29.11.2026 21:30): in der rollenden Liste schrumpften die Zeilen sonst auf die Mindesthöhe der Knöpfe (40 px) –
+   auf dem Handy (Uhrzeit in eigener Zeile, Inhalt 62 px) ragten Klasse und Zahlen in die nächste Zeile */
 .tage-zeile.an { border-color: var(--akzent); background: var(--akzent-weich); }
 .tz-zeit { color: var(--leise); font-variant-numeric: tabular-nums; } /* 13.5em: zwei Stunden passen in eine Zeile */
 .tz-zahl { color: var(--leise); white-space: nowrap; }
