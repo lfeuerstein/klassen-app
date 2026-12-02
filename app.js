@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-02.41';
+  const STAND = '2026-12-02.42';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -128,11 +128,6 @@
   const anwText = (e) => anwZeiten(e).map(zeitraumText).join(', ');
   const anwKurz = (e) => { const z = anwZeiten(e); if (z.length > 1) return '🕘 ' + z.length + '×'; const x = z[0] || {};
     return !x.von && x.bis ? '🕘 ' + x.bis : x.von && !x.bis ? '🚪 ' + x.von : x.von && x.bis ? x.von + '–' + x.bis : '🕘'; };
-  const anwSumme = (id) => {
-    let weg = 0, spaet = 0;
-    for (const tg of Object.values((kd() && kd().anwesenheit) || {})) { const e = tg[id]; if (e && e.s === 'weg') weg++; if (e && e.s === 'spaet') spaet++; }
-    return { weg, spaet };
-  };
   // Fehlzeiten der Vergangenheit (seit Stand .29, Wunsch 27.11.2026 abends: „… trage die Fehlzeiten in die Klassen-App ein, so dass ich von jedem Schüler sehe, wie oft
   // er bereits gefehlt hat.“ – gezählt werden nur die eigenen Stunden; „Wir listen dann die Zeiten, wo er die ganze Stunde gefehlt hat, in einer Zeile auf und die
   // Zeiten, die er nur minutenweise gefehlt hat, durch zu spät kommen oder früher gehen, auf einer separaten Linie.“). Quelle: eigene Tageseinträge der App und aus
@@ -242,45 +237,6 @@
     zeichne(); if (IN_MOODLE) moodleMerken(true);
     return z;
   }
-  // Anwesenheit heute bearbeiten – Seitenspalte in „Bewerten“ („Anwesenheit“ hat seit Stand .39 eigene Knöpfe, siehe anwDetails). Aktiven Knopf
-  // erneut tippen = zurück auf „offen“. Bei „zeitweise abwesend“ je Zeitraum „weg von … bis … Uhr“ (leer = Beginn/Ende), dazu „+ ging (jetzt)“ und „kam zurück (jetzt)“.
-  function anwEditor(s, nachher) {
-    const box = document.createElement('div'); box.className = 'anw-editor';
-    const a = anwHeute(s.id);
-    const aw = document.createElement('div'); aw.className = 'anw-wahl';
-    const al = document.createElement('b'); al.textContent = anwVergangen() ? tagText(anwTk()) + ':' : 'Heute:'; aw.append(al);
-    const zu = anwGesperrt(); // vergangener Tag ohne Haken „an diesem Tag ändern“: nur ansehen (seit Stand .37)
-    for (const [w, t] of [['da', 'anwesend'], ['spaet', 'zeitweise abwesend'], ['weg', 'abwesend']]) {
-      const bt = document.createElement('button'); bt.textContent = t; bt.className = 'anw-' + w + (a && a.s === w ? ' an' : ''); bt.disabled = zu;
-      bt.addEventListener('click', () => { anwSetzen(s.id, a && a.s === w ? null : w); nachher(); }); aw.append(bt);
-    }
-    box.append(aw);
-    if (!a || a.s !== 'spaet') return box;
-    const zs = anwZeiten(a).map((z) => ({ von: z.von, bis: z.bis }));
-    const speichern = () => { anwSetzen(s.id, 'spaet', zs); nachher(); };
-    const liste = document.createElement('div'); liste.className = 'anw-zeiten';
-    zs.forEach((z, i) => {
-      const r = document.createElement('div'); r.className = 'anw-zeitraum';
-      const v = document.createElement('input'); v.type = 'time'; v.value = z.von || ''; v.title = 'leer = ab Unterrichtsbeginn (kam später)'; v.setAttribute('aria-label', 'weg von');
-      const b = document.createElement('input'); b.type = 'time'; b.value = z.bis || ''; b.title = 'leer = bis Unterrichtsende (ging früher)'; b.setAttribute('aria-label', 'weg bis');
-      v.addEventListener('change', () => { z.von = v.value || null; speichern(); });
-      b.addEventListener('change', () => { z.bis = b.value || null; speichern(); });
-      v.disabled = b.disabled = zu;
-      const x = document.createElement('button'); x.className = 'leise-knopf'; x.textContent = '✕'; x.title = 'Diesen Zeitraum löschen'; x.hidden = zu;
-      x.addEventListener('click', () => { zs.splice(i, 1); if (zs.length) speichern(); else { anwSetzen(s.id, 'da'); nachher(); } });
-      const t = document.createElement('span'); t.className = 'anw-zr-text'; t.textContent = zeitraumText(z);
-      r.append('weg von ', v, ' bis ', b, x, t); liste.append(r);
-    });
-    const plus = document.createElement('div'); plus.className = 'zeile';
-    const offen = zs.find((z) => z.von && !z.bis);
-    if (offen) { const k = document.createElement('button'); k.textContent = 'kam zurück (jetzt)'; k.addEventListener('click', () => { offen.bis = uhrzeit(); speichern(); }); plus.append(k); }
-    const g = document.createElement('button'); g.textContent = '+ ging (jetzt)'; g.title = 'Neuer Zeitraum ab jetzt – „kam zurück“ trägt später das Ende ein';
-    g.addEventListener('click', () => { zs.push({ von: uhrzeit(), bis: null }); speichern(); }); plus.append(g);
-    plus.hidden = anwVergangen(); // „jetzt“ gibt es nur heute
-    const h = document.createElement('div'); h.className = 'leise'; h.style.fontSize = '12px'; h.textContent = 'Leeres „von“ = ab Unterrichtsbeginn (kam später), leeres „bis“ = bis Unterrichtsende (ging früher).';
-    box.append(liste, plus, h);
-    return box;
-  }
   // Einstellen in den Details von „Anwesenheit“ (seit Stand .39, Wunsch 02.12.2026 ~19:30: „Also anwesend, abwesend, offen und ab jetzt geht jetzt oder jetzt gekommen. Mit der
   // Möglichkeit natürlich auch die Zeit noch einzustellen, nachjustieren zu können.“): fünf feste Knöpfe, darunter die Uhrzeiten zum Nachstellen. „jetzt gekommen“ beendet
   // ein offenes „gegangen um …“ oder trägt „kam um …“ ein; „geht jetzt“ beginnt einen Zeitraum. An einem vergangenen Tag gibt es kein „jetzt“, dort steht „zeitweise abwesend“.
@@ -328,14 +284,6 @@
     teile.push(liste);
     return teile;
   }
-  let anwDlgS = null;
-  function anwDlgZeichnen() {
-    const s = anwDlgS && finde(anwDlgS.id); if (!s) return;
-    $('anwDlgName').textContent = s.name; $('anwDlgTag').textContent = anwVergangen() ? 'am ' + tagText(anwTk()) : 'heute';
-    const i = $('anwDlgInhalt'); i.innerHTML = '';
-    i.append(anwEditor(s, () => { zeichne(); anwDlgZeichnen(); }));
-  }
-  function anwDlgOeffnen(s) { anwDlgS = s; anwDlgZeichnen(); $('anwDlg').showModal(); }
   const eintraege = (id, zeitraum) => {
     const l = (kd() && kd().protokoll[id]) || [];
     if (zeitraum === 'heute') return l.filter((e) => tag(e.zeit) === tag(Date.now()));
@@ -721,7 +669,7 @@
     const zu = document.createElement('button'); zu.className = 'zu'; zu.textContent = '✕'; zu.title = 'Schließen';
     zu.addEventListener('click', () => { gewaehlt = null; zeichne(); });
     kopf.append(h, tagZ, zu);
-    const b = bildEl(s); b.title = 'Foto aufnehmen oder ändern'; b.addEventListener('click', () => fotoOeffnen(s));
+    const b = bildEl(s);
     const gross = document.createElement('div'); gross.className = 'anw-gross'; gross.append(b, ...anwDetails(s));
     seite.append(kopf, gross, fehlBox(s.id));
   }
@@ -739,7 +687,7 @@
     if (!s) { seite.insertAdjacentHTML('afterbegin', '<div class="leer">' + (kd() ? 'Ein Gesicht antippen,<br>um schnell zu bewerten.' : '') + '</div>'); return; }
     const nv = noteVon(s.id, 'alle');
     const kopf = document.createElement('div'); kopf.className = 'kopf';
-    const b = bildEl(s); b.title = 'Foto aufnehmen oder ändern'; b.addEventListener('click', () => fotoOeffnen(s));
+    const b = bildEl(s);
     const h = document.createElement('h2'); h.textContent = s.name;
     const g = document.createElement('div'); g.className = 'gesamt';
     g.innerHTML = '<span class="leise">Projektkompetenz</span><b></b>';
@@ -809,18 +757,14 @@
     zb.querySelector('button').addEventListener('click', notiere);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') notiere(); });
     seite.append(zb);
-    // Anwesenheit heute (ersetzt den alten Knopf „abwesend“); aktiven Knopf erneut tippen = zurück auf „offen“
-    const a = anwHeute(s.id), sum = anwSumme(s.id);
-    const as = document.createElement('div'); as.className = 'leise'; as.style.fontSize = '13px';
-    as.textContent = 'Bisher ' + sum.weg + '× gefehlt, ' + sum.spaet + '× zeitweise abwesend' + (a ? '' : ' · heute noch nicht erfasst');
-    seite.append(anwEditor(s, zeichne), as);
+    // Anwesenheit und Foto stehen nicht mehr in „Bewerten“ (Stand .42, Wunsch 02.12.2026 ~23:03: „… die Funktion Foto aufnehmen in den Sitzplan, in den Tab vom Sitzplan
+    // verschieben … und heute anwesend, zeitweise abwesend und abwesend gibt es bei Bewerten, da sollte es nur im Tab. Anwesenheit erscheinen.“)
     const z2 = document.createElement('div'); z2.className = 'zeile';
-    const fo = document.createElement('button'); fo.textContent = fotos.has(s.id) ? 'Foto ändern' : 'Foto aufnehmen'; fo.addEventListener('click', () => fotoOeffnen(s));
     const rk = document.createElement('button'); rk.textContent = '↶ Letzten Eintrag zurück'; rk.disabled = !(kd().protokoll[s.id] || []).length;
     rk.addEventListener('click', () => { const l = kd().protokoll[s.id]; if (l && l.length) l.pop(); zeichne(); });
     const en = document.createElement('button'); en.className = 'gefahr entfernen'; en.textContent = 'Aus der Klasse entfernen …';
     en.title = s.name + ' samt Bewertungen, Anwesenheit und Foto aus der Klasse nehmen'; en.addEventListener('click', () => schuelerEntfernen(s));
-    z2.append(fo, rk, en); seite.append(z2);
+    z2.append(rk, en); seite.append(z2);
     const pr = document.createElement('div'); pr.className = 'protokoll';
     const l = (kd().protokoll[s.id] || []).slice().reverse();
     if (!l.length) pr.innerHTML = '<span class="leise">Protokoll: noch keine Einträge.</span>';
@@ -962,7 +906,7 @@
     if (!z.bewegt) {
       if (e.type !== 'pointerup') return;
       if (modus === 'bewerten' || modus === 'stand' || modus === 'anwesenheit') { gewaehlt = z.id; zeichne(); } // „Anwesenheit“ seit Stand .39 auch: nur auswählen
-      else if (modus === 'bearbeiten') { const s = finde(z.id); if (s) fotoOeffnen(s); } // Foto aufnehmen oder ändern (seit Stand .39, Wunsch 02.12.2026: „Bitte füge die Funktion im Bereich Sitzplan hinzu.“); Ziehen setzt weiter um
+      else if (modus === 'bearbeiten') { const s = finde(z.id); if (s) fotoOeffnen(s); } // Foto aufnehmen oder ändern (seit Stand .39, Wunsch 02.12.2026: „Bitte füge die Funktion im Bereich Sitzplan hinzu.“); Ziehen setzt weiter um; seit .42 nur noch hier
       return;
     }
     z.geist.remove(); z.k.classList.remove('wird-gezogen');
@@ -1710,7 +1654,7 @@
       s.zuschnitt = z; fotos.set(s.id, daten); moodleFoto(s.id, daten); n++;
     } } finally { MO.sperre--; }
     zeichne();
-    zeigeMeldung(n + (n === 1 ? ' Foto' : ' Fotos') + ' automatisch eingepasst' + (ohne ? '; bei ' + ohne + ' kein Gesicht gefunden – bitte von Hand (Foto antippen)' : '') + '.'
+    zeigeMeldung(n + (n === 1 ? ' Foto' : ' Fotos') + ' automatisch eingepasst' + (ohne ? '; bei ' + ohne + ' kein Gesicht gefunden – bitte von Hand (im Reiter „Sitzplan“ das Bild antippen)' : '') + '.'
       + (abgebrochen ? ' Abgebrochen: Die Originalfotos in Moodle sind gerade nicht erreichbar (kein Internet oder Anmeldung abgelaufen). Die übrigen Fotos sind unverändert.' : ''));
   }
   $('fotoSpeichern').addEventListener('click', async () => {

@@ -261,7 +261,6 @@ body.noten-zeigen .note.da { display: block; }
   .seite .zu { display: inline-block; }
 }
 .kopf { display: flex; gap: 12px; align-items: center; }
-.kopf .bild { cursor: pointer; }
 .kopf h2 { margin: 0; font-size: 18px; }
 .kopf .gesamt { margin-left: auto; text-align: right; }
 .kopf .gesamt b { font-size: 22px; display: block; }
@@ -425,7 +424,7 @@ body.stand .punkt, body.stand .haken { display: none; }
 .anw-zeiten { display: grid; gap: 6px; }
 /* Details in „Anwesenheit“ (seit Stand .39, Wunsch 02.12.2026): großes Foto (5 : 6) links, die fünf Knöpfe rechts daneben in gleicher Höhe, Uhrzeiten darunter */
 .anw-gross { display: grid; grid-template-columns: minmax(0, 195px) minmax(140px, 1fr); gap: 10px 12px; align-items: stretch; }
-.anw-gross > .bild { width: 100%; height: auto; aspect-ratio: 5 / 6; align-self: start; border-radius: 12px; font-size: 56px; cursor: pointer; position: relative; }
+.anw-gross > .bild { width: 100%; height: auto; aspect-ratio: 5 / 6; align-self: start; border-radius: 12px; font-size: 56px; position: relative; }
 .anw-gross > .bild img { position: absolute; inset: 0; object-position: 50% 25%; }
 .anw-gross .anw-wahl { flex-flow: column nowrap; align-items: stretch; gap: 6px; }
 .anw-gross .anw-wahl button { flex: 1 1 42px; max-height: 60px; min-height: 42px; padding: 2px 6px; font-size: 15px; font-weight: 600; line-height: 1.15; }
@@ -450,7 +449,6 @@ body.anwesenheit .platz .anw { top: 2px; right: 2px; min-width: clamp(18px, 20cq
 body.anwesenheit .platz .anw-spaet .anw { font-size: clamp(10px, 10cqw, 12px); }
 body.anwesenheit .anw::before { content: ''; position: absolute; inset: -2px -2px -10px -10px; } /* nur nach unten/links: oben/rechts grenzt der Nachbartisch */
 body.stand .st-zahl { top: 3px; right: 3px; }
-#anwDlg { width: min(560px, calc(100vw - 24px)); }
 /* Heatmap am Foto im Reiter „Bearbeitungsstand“ (Wunsch 27.11.2026, N108): Farbe nach den erledigten Perlen im Vergleich zur Klasse – rot (zurück) · gelb · grün (vorn) */
 /* Kräftiger Rahmen in der vollen Farbe, darüber eine Tönung; Kacheln ohne Foto neutral grau, damit nur der Stand färbt (nicht die Namensfarbe) */
 body.stand .karte.heat { border-color: var(--heat); }
