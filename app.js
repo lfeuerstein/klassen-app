@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-11-29.38';
+  const STAND = '2026-12-02.39';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -97,7 +97,7 @@
   // dann die Tage, wo Unterricht war, dass ich die dann anwählen kann und schauen, wer war wann da.“ – „Wobei es eigentlich für mich reicht, die gehaltenen Stunden
   // zu sehen. die erfasse ich ja sowieso.“): anwWahl = gewählter vergangener Tag (null = heute), nur in dieser Sitzung und nur in „Anwesenheit“ – „Bewerten“ zeigt
   // immer heute. Vergangene Tage nur ansehen, bis der Haken „an diesem Tag ändern“ gesetzt ist (anwFrei = dieser Tag).
-  let anwWahl = null, anwFrei = null, anwHinweisTag = null;
+  let anwWahl = null, anwFrei = null;
   const anwTk = () => (modus === 'anwesenheit' && anwWahl) || tagKey();
   const anwVergangen = () => anwTk() !== tagKey();
   const anwGesperrt = () => anwVergangen() && anwFrei !== anwTk();
@@ -241,7 +241,7 @@
     zeichne(); if (IN_MOODLE) moodleMerken(true);
     return z;
   }
-  // Anwesenheit heute bearbeiten – Seitenspalte in „Bewerten“ und Fenster in „Anwesenheit“ (Tipp auf das Zeichen oben rechts an der Kachel). Aktiven Knopf
+  // Anwesenheit heute bearbeiten – Seitenspalte in „Bewerten“ („Anwesenheit“ hat seit Stand .39 eigene Knöpfe, siehe anwDetails). Aktiven Knopf
   // erneut tippen = zurück auf „offen“. Bei „zeitweise abwesend“ je Zeitraum „weg von … bis … Uhr“ (leer = Beginn/Ende), dazu „+ ging (jetzt)“ und „kam zurück (jetzt)“.
   function anwEditor(s, nachher) {
     const box = document.createElement('div'); box.className = 'anw-editor';
@@ -280,6 +280,53 @@
     box.append(liste, plus, h);
     return box;
   }
+  // Einstellen in den Details von „Anwesenheit“ (seit Stand .39, Wunsch 02.12.2026 ~19:30: „Also anwesend, abwesend, offen und ab jetzt geht jetzt oder jetzt gekommen. Mit der
+  // Möglichkeit natürlich auch die Zeit noch einzustellen, nachjustieren zu können.“): fünf feste Knöpfe, darunter die Uhrzeiten zum Nachstellen. „jetzt gekommen“ beendet
+  // ein offenes „gegangen um …“ oder trägt „kam um …“ ein; „geht jetzt“ beginnt einen Zeitraum. An einem vergangenen Tag gibt es kein „jetzt“, dort steht „zeitweise abwesend“.
+  let zeitStellt = false; // gerade wird eine Uhrzeit verstellt: Seitenspalte stehen lassen, sonst ginge auf dem iPad das Uhrzeit-Rad nach jedem Dreh zu
+  function anwDetails(s) {
+    const a = anwHeute(s.id), zu = anwGesperrt(), spaet = !!a && a.s === 'spaet';
+    const zs = anwZeiten(a).map((z) => ({ von: z.von, bis: z.bis })), weg = zs.find((z) => z.von && !z.bis), leer = zs.find((z) => !z.von && !z.bis);
+    const speichern = () => { if (zs.length) anwSetzen(s.id, 'spaet', zs); else anwSetzen(s.id, 'da'); };
+    const wahl = document.createElement('div'); wahl.className = 'anw-wahl';
+    const knopf = (text, art, an, aus, tun) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = 'anw-' + art + (an ? ' an' : ''); b.disabled = zu || aus;
+      b.addEventListener('click', () => { tun(); zeichne(); }); wahl.append(b); return b; };
+    for (const [w, t] of [['da', 'anwesend'], ['weg', 'abwesend'], [null, 'offen']]) { const an = w ? !!a && a.s === w : !a; knopf(t, w || 'offen', an, false, () => { if (!an) anwSetzen(s.id, w); }); }
+    if (anwVergangen()) knopf('zeitweise abwesend', 'spaet', spaet, false, () => { if (!spaet) anwSetzen(s.id, 'spaet'); });
+    else {
+      knopf('jetzt gekommen', 'spaet', spaet && !weg && !leer, spaet && !weg && !leer, () => { const j = uhrzeit();
+        if (weg && weg.von === j) zs.splice(zs.indexOf(weg), 1); // im selben Moment zurückgenommen
+        else if (weg) weg.bis = j; else if (leer) leer.bis = j; else zs.push({ von: null, bis: j });
+        speichern(); }).title = 'Kam zu spät oder ist wieder da – Uhrzeit von jetzt, lässt sich unten ändern';
+      knopf('geht jetzt', 'spaet', !!weg, !!weg, () => { if (leer) leer.von = uhrzeit(); else zs.push({ von: uhrzeit(), bis: null }); speichern(); }).title = 'Geht früher oder ist kurz weg – Uhrzeit von jetzt, lässt sich unten ändern';
+    }
+    const teile = [wahl];
+    if (zu) { const h = document.createElement('div'); h.className = 'leise anw-wahl-hinweis'; h.textContent = 'Vergangener Tag: zum Ändern „an diesem Tag ändern“ anhaken.'; teile.push(h); }
+    if (!spaet) return teile;
+    const liste = document.createElement('div'); liste.className = 'anw-zeiten';
+    let blurTimer = null;
+    zs.forEach((z, i) => {
+      const r = document.createElement('div'); r.className = 'anw-zeitraum'; liste.append(r);
+      const feld = (k, label) => { const f = document.createElement('input'); f.type = 'time'; f.value = z[k] || ''; f.setAttribute('aria-label', label); f.disabled = zu;
+        f.addEventListener('change', () => { z[k] = f.value || null; speichern(); zeitStellt = true; try { zeichne(); } finally { zeitStellt = false; }
+          const alt = seite.querySelector('.fehl-box'); if (alt) alt.replaceWith(fehlBox(s.id));
+          clearTimeout(blurTimer); blurTimer = setTimeout(() => f.blur(), 20000); }); // solange ein Uhrzeitfeld den Fokus hat, wartet der Abgleich mit Moodle (beschaeftigt)
+        f.addEventListener('blur', () => clearTimeout(blurTimer));
+        return f; };
+      const fuelle = (beide) => {
+        const x = document.createElement('button'); x.type = 'button'; x.className = 'leise-knopf'; x.textContent = '✕'; x.title = 'Diese Uhrzeit löschen'; x.setAttribute('aria-label', x.title); x.hidden = zu;
+        x.addEventListener('click', () => { zs.splice(i, 1); speichern(); zeichne(); });
+        const wort = (t) => { const w = document.createElement('span'); w.className = 'anw-zr-text'; w.textContent = t; return w; };
+        if (beide || !z.von === !z.bis) { r.replaceChildren(wort('weg von'), feld('von', 'weg von'), wort('bis'), feld('bis', 'weg bis'), x); return; }
+        const m = document.createElement('button'); m.type = 'button'; m.className = 'leise-knopf'; m.textContent = 'von–bis'; m.title = 'Anfang und Ende einstellen'; m.hidden = zu;
+        m.addEventListener('click', () => fuelle(true));
+        r.replaceChildren(wort(z.bis ? 'gekommen um' : 'gegangen um'), z.bis ? feld('bis', 'gekommen um') : feld('von', 'gegangen um'), m, x);
+      };
+      fuelle(false);
+    });
+    teile.push(liste);
+    return teile;
+  }
   let anwDlgS = null;
   function anwDlgZeichnen() {
     const s = anwDlgS && finde(anwDlgS.id); if (!s) return;
@@ -288,8 +335,6 @@
     i.append(anwEditor(s, () => { zeichne(); anwDlgZeichnen(); }));
   }
   function anwDlgOeffnen(s) { anwDlgS = s; anwDlgZeichnen(); $('anwDlg').showModal(); }
-  // Antippen in „Anwesenheit“: ? → ✓ → ✕ → 🕘 → wieder ? (Wunsch 27.11.2026: „auch wieder auf undefiniert zurückstellen können“)
-  const ANW_FOLGE = { offen: 'da', da: 'weg', weg: 'spaet', spaet: null };
   const eintraege = (id, zeitraum) => {
     const l = (kd() && kd().protokoll[id]) || [];
     if (zeitraum === 'heute') return l.filter((e) => tag(e.zeit) === tag(Date.now()));
@@ -377,8 +422,9 @@
   // frei wird (Wunsch 27.11.2026 ~23:50); ist die Seitenspalte nur eingeblendet (schmale Fenster), bleibt sie über dem Sitzplan.
   const anwLeiste = $('anwLeiste'), schmal = window.matchMedia('(max-width: 1000px)');
   if (schmal.addEventListener) schmal.addEventListener('change', () => zeichne());
-  // Schalter „Anwesenheit erfassen“ (Wunsch 27.11.2026 ~23:55): aus = Bild antippen wählt nur aus und zeigt rechts Anwesenheit und Fehlzeiten, der Status bleibt.
-  const anwErfassen = () => st.anwErfassen !== false;
+  // Seit Stand .39 (Wunsch 02.12.2026 ~19:20: „Wenn man das Bild antippt, soll sich nicht der Haken für Anwesenheit erfassen, verändern. Sondern die Einstellungen
+  // sollen nun seitlich bei den Details erfolgen.“) wählt das Antippen in „Anwesenheit“ immer nur aus. Der Schalter „Anwesenheit erfassen“ (Stand .30) und die
+  // Reihenfolge ? → ✓ → ✕ → 🕘 beim Antippen sind damit entfallen; ein alter Wert st.anwErfassen in den Daten wird nicht mehr beachtet.
   let standDaten = null;
 
   // Lässt sich ein Foto nicht laden (kein Internet oder Moodle-Anmeldung abgelaufen), stehen dort die Anfangsbuchstaben – nie das blaue Fragezeichen von Safari
@@ -442,7 +488,7 @@
     no.className = 'note' + (nv === null ? '' : ' da'); no.textContent = nv === null ? '' : komma(nv);
     const an = document.createElement('div'); an.className = 'anw';
     an.textContent = !a ? '?' : a.s === 'da' ? '✓' : a.s === 'weg' ? '✕' : anwKurz(a);
-    an.title = (a && a.s === 'spaet' ? anwText(a) + ' – ' : '') + 'tippen: Uhrzeiten (kam später, ging früher, zwischendurch weg)';
+    an.title = (a && a.s === 'spaet' ? anwText(a) + ' – ' : '') + 'tippen: in den Details einstellen';
     // Bearbeitungsstand (nur im Reiter „Bearbeitungsstand“ sichtbar): erledigte Perlen / alle Perlen der Teilstrecke, orange = hängt
     const sz = document.createElement('div'); sz.className = 'st-zahl';
     const sd = standDaten && s.mid ? standDaten.get(Number(s.mid)) : null;
@@ -641,12 +687,11 @@
       $('anwText').append(lang, kurz);
     }
     $('anwDatum').textContent = new Date(anwTk() + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
-    $('anwErfassen').checked = anwErfassen(); document.body.classList.toggle('anw-ansehen', !anwErfassen());
     // Tag wählen (seit Stand .37): ‹ › = voriger/nächster Unterrichtstag dieser Klasse, „Heute“ zurück; vergangener Tag = gelb, nur ansehen bis zum Haken
     const verg = anwVergangen();
     $('anwTagZurueck').disabled = !anwNachbar(-1); $('anwTagVor').disabled = !anwNachbar(1); $('anwTagHeute').hidden = !verg;
-    $('anwTagAendernL').hidden = !verg || !anwErfassen(); $('anwTagAendern').checked = verg && anwFrei === anwTk();
-    document.body.classList.toggle('anw-vergangen', verg); document.body.classList.toggle('anw-gesperrt', anwGesperrt() && anwErfassen());
+    $('anwTagAendernL').hidden = !verg; $('anwTagAendern').checked = verg && anwFrei === anwTk();
+    document.body.classList.toggle('anw-vergangen', verg); document.body.classList.toggle('anw-gesperrt', anwGesperrt());
     const hatDaten = Object.values(st.klassen).some((k) => Object.values(k.protokoll).some((l) => l.length));
     const h = $('sicherungHinweis'); h.className = ''; h.textContent = '';
     if (hatDaten && !IN_MOODLE) { // in der Moodle-Fassung liegen die Daten schon in Moodle, eine Sicherungsdatei gibt es dort nicht
@@ -654,9 +699,10 @@
       if (tage === null || tage >= 7) { h.className = 'warn'; h.textContent = '⚠ Letzte Sicherung: ' + (tage === null ? 'noch nie' : 'vor ' + tage + ' Tagen') + ' (Mehr … › Sicherung speichern)'; }
       else h.textContent = 'Letzte Sicherung: ' + new Date(st.letzteSicherung).toLocaleDateString('de-DE');
     }
-    $('stand').textContent = 'Stand ' + STAND;
+    $('stand').textContent = 'Stand ' + STAND + (offlineBereit ? ' · offline bereit ✓' : '');
   }
 
+  let offlineBereit = false; // zuletzt gemessen in offlineZeigen – damit „offline bereit ✓“ beim Zeichnen nicht kurz verschwindet
   const notenZeigen = () => document.body.classList.contains('noten-zeigen');
   const offeneKriterien = new Set(); // aufgeklappte Eintragslisten „<Schüler>:<Kriterium>“ (nur in dieser Sitzung)
   // Seitenspalte in „Anwesenheit“ (seit Stand .29, Wunsch 27.11.2026 abends: „Im Prinzip sieht man bei der Anzeige Bewerten und Stand die Gesichter besser wie bei
@@ -664,17 +710,22 @@
   // Anwesenheit sieht man dann einfach jeweils die Fehlzeiten der Vergangenheit.“ – hebt „Seitenspalte nur in Bewerten“ von Stand .22 für „Anwesenheit“ auf).
   // Inhalt: Foto und Name, Anwesenheit heute mit Uhrzeiten, Fehlzeiten bisher in zwei Zeilen (ganze Stunden / minutenweise).
   function zeichneAnwSeite(s) {
-    if (!s) { seite.insertAdjacentHTML('beforeend', '<div class="leer">' + (!kd() ? '' : anwErfassen() && anwGesperrt() ? 'Ein Gesicht antippen:<br>hier sehen, ob er an diesem Tag da war,<br>und seine Fehlzeiten.<br><br>Nachtragen oder korrigieren:<br>oben „an diesem Tag ändern“.'
-      : anwErfassen() ? 'Ein Gesicht antippen: Anwesenheit wechseln<br>und hier die Fehlzeiten sehen.<br><br>Zeichen oben rechts antippen:<br>nur ansehen, nichts ändern.'
-      : 'Ein Gesicht antippen:<br>hier Anwesenheit und Fehlzeiten sehen.<br><br>Zum Erfassen oben<br>„Anwesenheit erfassen“ einschalten.') + '</div>'); return; }
+    if (!s) { seite.insertAdjacentHTML('beforeend', '<div class="leer">' + (!kd() ? '' : anwGesperrt() ? 'Ein Gesicht antippen:<br>hier sehen, ob er an diesem Tag da war,<br>und seine Fehlzeiten.<br><br>Nachtragen oder korrigieren:<br>oben „an diesem Tag ändern“.'
+      : 'Ein Gesicht antippen:<br>hier anwesend oder abwesend einstellen<br>und die Fehlzeiten sehen.') + '</div>'); return; }
+    // Name oben, darunter links das Foto groß (seit Stand .39, Wunsch 02.12.2026: „… das Bild wird in den Details etwas größer dargestellt, damit man das Gesicht
+    // gut sieht.“), rechts daneben die drei Knöpfe – immer an derselben Stelle, damit man beim Erfassen nicht suchen muss
     const kopf = document.createElement('div'); kopf.className = 'kopf';
-    const b = bildEl(s); b.title = 'Foto aufnehmen oder ändern'; b.addEventListener('click', () => fotoOeffnen(s));
     const h = document.createElement('h2'); h.textContent = s.name;
+    const tagZ = document.createElement('span'); tagZ.className = 'leise anw-kopf-tag'; tagZ.textContent = anwVergangen() ? tagText(anwTk()) : 'heute';
     const zu = document.createElement('button'); zu.className = 'zu'; zu.textContent = '✕'; zu.title = 'Schließen';
     zu.addEventListener('click', () => { gewaehlt = null; zeichne(); });
-    kopf.append(b, h, zu); seite.append(kopf, anwEditor(s, zeichne), fehlBox(s.id));
+    kopf.append(h, tagZ, zu);
+    const b = bildEl(s); b.title = 'Foto aufnehmen oder ändern'; b.addEventListener('click', () => fotoOeffnen(s));
+    const gross = document.createElement('div'); gross.className = 'anw-gross'; gross.append(b, ...anwDetails(s));
+    seite.append(kopf, gross, fehlBox(s.id));
   }
   function zeichneSeite() {
+    if (zeitStellt) return;
     for (const c of [...seite.children]) if (c !== standBox && c !== anwLeiste) c.remove(); // die eingebettete Perlenkette bleibt stehen (sonst lädt sie jedes Mal neu)
     if (standBox.parentNode !== seite) seite.append(standBox);
     standBox.hidden = modus !== 'stand' || !kd();
@@ -897,7 +948,7 @@
   const markiere = (z) => { if (markiert) markiert.classList.remove('ziel'); markiert = z; if (z) z.classList.add('ziel'); };
   document.addEventListener('pointerdown', (e) => {
     const k = e.target.closest('.karte'); if (!k || e.button > 0 || k.closest('.seite')) return;
-    zug = { k, id: k.dataset.id, x0: e.clientX, y0: e.clientY, bewegt: false, zeichen: !!e.target.closest('.anw, .fz') };
+    zug = { k, id: k.dataset.id, x0: e.clientX, y0: e.clientY, bewegt: false };
   });
   document.addEventListener('pointermove', (e) => {
     if (!zug) return; // Ziehen geht in beiden Betriebsarten (Wunsch 27.11.): Bild auf Bild = Plätze tauschen
@@ -909,17 +960,8 @@
     if (!zug) return; const z = zug; zug = null;
     if (!z.bewegt) {
       if (e.type !== 'pointerup') return;
-      if (modus === 'bewerten' || modus === 'stand') { gewaehlt = z.id; zeichne(); }
-      else if (modus === 'anwesenheit') {
-        // Zeichen oben rechts / Fehlzahl oben links: nur auswählen – Uhrzeiten und Fehlzeiten stehen seit Stand .29 in der Seitenspalte (vorher Fenster)
-        // „Anwesenheit erfassen“ aus (seit Stand .30): auch der Tipp aufs Bild wählt nur aus, der Status bleibt
-        if (z.zeichen || !anwErfassen() || anwGesperrt()) {
-          if (anwErfassen() && anwGesperrt() && !z.zeichen && anwHinweisTag !== anwTk()) { anwHinweisTag = anwTk(); zeigeMeldung('Vergangener Tag: nur ansehen. Zum Nachtragen oder Korrigieren oben „an diesem Tag ändern“ anhaken.'); }
-          gewaehlt = z.id; zeichne(); return;
-        }
-        const a = anwHeute(z.id); anwSetzen(z.id, ANW_FOLGE[a ? a.s : 'offen']); gewaehlt = z.id; zeichne();
-        const k = document.querySelector('#plaetze .karte[data-id="' + z.id + '"], #ablage .karte[data-id="' + z.id + '"]'); if (k) k.classList.add('blitz');
-      }
+      if (modus === 'bewerten' || modus === 'stand' || modus === 'anwesenheit') { gewaehlt = z.id; zeichne(); } // „Anwesenheit“ seit Stand .39 auch: nur auswählen
+      else if (modus === 'bearbeiten') { const s = finde(z.id); if (s) fotoOeffnen(s); } // Foto aufnehmen oder ändern (seit Stand .39, Wunsch 02.12.2026: „Bitte füge die Funktion im Bereich Sitzplan hinzu.“); Ziehen setzt weiter um
       return;
     }
     z.geist.remove(); z.k.classList.remove('wird-gezogen');
@@ -991,9 +1033,8 @@
     if (modus !== 'bewerten' && modus !== 'stand') gewaehlt = null; // zwischen Bewerten und Bearbeitungsstand bleibt der Schüler gewählt
     zeichne();
   }));
-  $('anwErfassen').addEventListener('change', (e) => { if (e.target.checked) delete st.anwErfassen; else st.anwErfassen = false; zeichne(); });
   $('anwAlleDa').addEventListener('click', () => {
-    const d = kd(); if (!d || !anwErfassen() || anwGesperrt()) return; let n = 0;
+    const d = kd(); if (!d || anwGesperrt()) return; let n = 0;
     for (const s of d.schueler) if (!anwHeute(s.id)) { anwSetzen(s.id, 'da'); n++; }
     zeichne(); zeigeMeldung(n + ' Schüler als anwesend eingetragen.');
   });
@@ -1836,7 +1877,7 @@
   // Bewertungsaspekt. Auf dem Gerät bleibt nur, was noch nicht gesendet ist. Die Wege sind am 27.11.2026 erprobt (03-Moodle.md).
   const MO = { sk: '', ctx: '', repo: '4', rev: 0, zuletzt: null, bereit: false, laeuft: false, nochmal: false, timer: null, fotoAuftraege: new Map(), origAuftraege: new Map(), kurse: null,
     fotoOffen: new Map(), origOffen: new Map(), fotoVer: new Map(), origVer: new Map(), fotoHolt: false, fotoNochmal: false, fotoTimer: null, // …Offen: noch zu holen, …Ver: vorhandene Version
-    konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', listeFehlt: true, vollstaendig: false, geraetFehlt: new Map() };
+    konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', verbunden: '', listeFehlt: true, vollstaendig: false, geraetFehlt: new Map() };
   const ORDNER = '/klassen-app/', FOTO_ORDNER = '/klassen-app/fotos/', ORIG_ORDNER = '/klassen-app/fotos/original/';
   MO.ajax = async (methodname, args, nochmal = true) => {
     try { return await MO.ajax1(methodname, args); } catch (e) {
@@ -1906,9 +1947,39 @@
   // Anmelden über die eigene Adresse: Mit „?anmelden“ geht sie immer ins Netz (sw-moodle.js), Moodle verlangt die Anmeldung und sollte danach hierher zurückführen.
   const anmeldeAdresse = () => location.pathname + '?anmelden=' + Date.now();
   const speicherStand = (t, anmelden) => {
-    const e = $('speicherOrt'); if (!e) return; e.textContent = t;
+    const e = $('speicherOrt'); if (!e) return; verbindungZeigen();
+    if (e.dataset.t === t + (anmelden ? '|a' : '')) return; // unverändert: nicht anfassen
+    e.dataset.t = t + (anmelden ? '|a' : ''); e.textContent = t; e.title = t;
     if (anmelden) { const a = document.createElement('a'); a.href = anmeldeAdresse(); a.textContent = 'Jetzt anmelden'; e.append(' ', a); }
   };
+  // Anzeige „Mit Moodle verbunden“ / „Momentan nicht mit Moodle verbunden“ / „Mit Moodle verbinden“ (Stand .39, Wunsch 02.12.2026 ~19:30: „… alle 30 Sekunden versucht sich
+  // das Gerät mit Moodle zu verbinden und dann zuckelt immer das Bild. … es soll eine Anzeige geben, momentan nicht verbunden mit Moodle oder auch mit Moodle verbinden,
+  // dann kann man sich auch in Moodle dann einloggen. Wenn man nicht mit Moodle verbunden ist, dann werden die Daten eben alle offline zwischengespeichert. Sobald wieder
+  // eine Moodle-Verbindung da ist, wird wieder mit Moodle synchronisiert.“). Die Anzeige bleibt während der Versuche im Hintergrund stehen und ist immer gleich groß.
+  let knopfText = '', knopfTimer = null;
+  function verbindungZeigen() {
+    const k = $('moodleKnopf'); if (!k || !IN_MOODLE) return;
+    const art = MO.fehler === 'anmelden' ? 'anmelden' : MO.fehler ? 'aus' : MO.verbunden ? 'an' : 'start';
+    const text = knopfText || (art === 'anmelden' ? 'Mit Moodle verbinden (anmelden)' : MO.fehler === 'konto' ? 'Anderes Moodle-Konto angemeldet' : art === 'aus' ? 'Momentan nicht mit Moodle verbunden'
+      : art === 'start' ? 'Moodle: verbinde …' : 'Mit Moodle verbunden · ' + (MO.bereit && moodleOffen() ? 'speichert …' : MO.verbunden));
+    const titel = art === 'anmelden' ? 'Antippen: bei Moodle anmelden. Bis dahin bleiben alle Eingaben auf diesem Gerät.'
+      : art === 'aus' ? 'Antippen: gleich noch einmal verbinden. Alle Eingaben bleiben auf diesem Gerät und werden gesendet, sobald Moodle wieder erreichbar ist.' : 'Antippen: jetzt mit Moodle abgleichen';
+    if (k.dataset.art !== art) k.dataset.art = art;
+    if (k.title !== titel) k.title = titel;
+    if ($('moodleKnopfText').textContent !== text) $('moodleKnopfText').textContent = text;
+  }
+  const knopfSagen = (t, ms) => { knopfText = t; clearTimeout(knopfTimer); if (ms) knopfTimer = setTimeout(() => { knopfText = ''; verbindungZeigen(); }, ms); verbindungZeigen(); };
+  async function verbinden() {
+    const k = $('moodleKnopf'); if (k.disabled) return; k.disabled = true; knopfSagen('Moodle: verbinde …');
+    try {
+      const lage = await moodleLage();
+      if (lage === 'anmelden') { await puffern(); location.href = anmeldeAdresse(); return; } // erst alles auf dem Gerät sichern, dann zur Anmeldung
+      for (let i = 0; i < 100 && MO.laeuft; i++) await new Promise((r) => setTimeout(r, 250));
+      await moodleSpeichern();
+      knopfSagen(!MO.fehler ? '' : MO.fehler === 'offline' ? 'Kein Internet – bitte WLAN prüfen' : '', MO.fehler === 'offline' ? 6000 : 0);
+    } finally { k.disabled = false; if (knopfText === 'Moodle: verbinde …') knopfText = ''; verbindungZeigen(); }
+  }
+  $('moodleKnopf').addEventListener('click', verbinden);
   // Warum antwortet Moodle nicht? 'offline' = nicht erreichbar, 'anmelden' = erreichbar, aber die Anmeldung ist abgelaufen (Moodle leitet dann zu SCHULE@BW um;
   // im Browser sieht das sonst genauso aus wie kein Internet), 'da' = beides in Ordnung, 'stoerung' = Moodle meldet einen Fehler.
   async function moodleLage() {
@@ -2069,7 +2140,7 @@
         + 'Auf diesem Gerät: Programm ' + (programm ? '✓' : MO.swFehler ? '⚠ ' + MO.swFehler : 'fehlt noch') + ', Daten ' + (stand ? 'vom ' + zeitText(stand.um) : 'fehlen noch') + ', '
         + f + ' Fotos, ' + o + ' Originalfotos' + (wartet ? ' (' + wartet + ' Bilder fehlen noch)' : '') + '.' + (fehler ? ' ⚠ Speichern auf dem Gerät klappt nicht: ' + fehler : '');
     }
-    $('stand').textContent = 'Stand ' + STAND + (bereit ? ' · offline bereit ✓' : '');
+    offlineBereit = bereit; $('stand').textContent = 'Stand ' + STAND + (bereit ? ' · offline bereit ✓' : '');
   }
   $('offlineAn').addEventListener('change', async (ev) => {
     const schalter = ev.target, an = schalter.checked;
@@ -2106,7 +2177,8 @@
     if (!sofort && !moodleOffen()) return;
     puffern();
     clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 2500);
-    speicherStand('Daten in Moodle · wird gleich gespeichert …');
+    if (MO.fehler) speicherStand('⚠ Nur auf diesem Gerät gemerkt, noch nicht in Moodle (' + (lageText[MO.fehler] || 'keine Verbindung zu Moodle') + ') – wird gesendet, sobald Moodle wieder verbunden ist.', MO.fehler === 'anmelden');
+    else speicherStand('Daten in Moodle · wird gleich gespeichert …');
   }
   function moodleFoto(id, daten) { // daten = Bild als data-URL, null = Foto löschen
     if (!IN_MOODLE) return;
@@ -2116,7 +2188,7 @@
   async function moodleSpeichern() {
     if (MO.laeuft) { MO.nochmal = true; return; }
     MO.laeuft = true; clearTimeout(MO.timer); MO.timer = null; MO.geprueft = Date.now();
-    if (moodleOffen()) speicherStand('Daten in Moodle · speichert …');
+    if (moodleOffen() && !MO.fehler) speicherStand('Daten in Moodle · speichert …'); // ohne Verbindung bleibt die Anzeige während des Versuchs stehen (Stand .39)
     let gesendet = false, geladen = false;
     try {
       do {
@@ -2166,7 +2238,7 @@
         await kopieMerken(); await puffern(); // erst die Kopie, dann aufräumen: So fehlt nach einem Abbruch dazwischen nichts
         if (moodleOffen()) MO.nochmal = true;
       } while (MO.nochmal);
-      MO.fehler = '';
+      MO.fehler = ''; MO.verbunden = uhrzeit();
       if (MO.startHinweis && $('banner').textContent === MO.startHinweis) banner(''); // „nicht erreichbar“ / „nicht angemeldet“ vom Start ist erledigt
       speicherStand(!MO.rev ? 'Daten in Moodle · noch nichts gespeichert' : 'Daten in Moodle · ' + (gesendet ? 'gespeichert ' : geladen ? 'geladen ' : 'abgeglichen ') + uhrzeit());
       if (MO.listeFehlt) {
@@ -2177,10 +2249,10 @@
       MO.fehler = e && (e.message === 'anmelden' || e.message === 'konto') ? e.message : await moodleLage();
       if (MO.fehler === 'da') MO.fehler = 'stoerung';
       const grund_ = lageText[MO.fehler] || (e && e.message) || 'Fehler', anm = MO.fehler === 'anmelden';
-      if (moodleOffen()) speicherStand('⚠ Nur auf diesem Gerät gemerkt, noch nicht in Moodle (' + grund_ + ') – neuer Versuch alle 30 s.', anm);
+      if (moodleOffen()) speicherStand('⚠ Nur auf diesem Gerät gemerkt, noch nicht in Moodle (' + grund_ + ') – wird gesendet, sobald Moodle wieder verbunden ist.', anm);
       else if (MO.kopieUm) speicherStand((MO.fehler === 'offline' ? '' : '⚠ ') + 'Stand vom ' + zeitText(MO.kopieUm) + ' auf diesem Gerät (' + grund_ + ').', anm);
       else speicherStand('⚠ Nicht mit Moodle abgeglichen (' + grund_ + ').', anm);
-      if (moodleOffen() || !MO.rev) { clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 30000); }
+      if (moodleOffen() || !MO.rev || MO.fehler === 'offline' || MO.fehler === 'stoerung') { clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 30000); }
     } finally { MO.laeuft = false; offlineZeigen(); }
   }
   function moodleAnmeldeHinweis() {
@@ -2213,7 +2285,7 @@
     if (offlineAn()) programmSpeichern().catch((e) => { MO.swFehler = (e && e.message) || 'Fehler'; }).then(offlineZeigen);
     await moodleSpeichern();
     if (!MO.bereit) { MO.bereit = true; zeichne(); }
-    if (MO.fehler === 'anmelden') moodleAnmeldeHinweis();
+    if (MO.fehler === 'anmelden') { if (!Object.keys(st.klassen).length) moodleAnmeldeHinweis(); } // mit Klassen genügt der Knopf „Mit Moodle verbinden“ in der Fußzeile (Stand .39)
     else if (MO.fehler === 'konto') banner('In Moodle ist ein anderes Konto angemeldet als das, zu dem die Daten auf diesem Gerät gehören. Es wird nichts abgeglichen. Bitte mit dem richtigen Konto anmelden.');
     else if (MO.fehler && !Object.keys(st.klassen).length) banner('Moodle ist gerade nicht erreichbar. Deine Klassen liegen in Moodle – sie erscheinen, sobald Moodle wieder erreichbar ist.');
     if (MO.fehler) MO.startHinweis = $('banner').hidden ? '' : $('banner').textContent;
@@ -2221,6 +2293,7 @@
     // Moodle-Anmeldung auf einem unbenutzten Gerät wie gewohnt abläuft.
     const wiederDa = () => { if (MO.timer || Date.now() - MO.geprueft > 10000) moodleSpeichern(); if (MO.fotoOffen.size || MO.origOffen.size) fotosHolen(); };
     window.addEventListener('online', wiederDa);
+    window.addEventListener('offline', () => { if (MO.laeuft || MO.fehler) return; MO.fehler = 'offline'; speicherStand('Stand auf diesem Gerät (' + lageText.offline + ').'); if (!MO.timer) MO.timer = setTimeout(moodleSpeichern, 30000); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wiederDa(); else if (moodleOffen()) moodleSpeichern(); });
     document.addEventListener('pointerup', () => { if (!MO.timer && Date.now() - MO.geprueft > 300000) moodleSpeichern(); }, { passive: true });
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { $('neueFassung').hidden = !offlineAn(); });

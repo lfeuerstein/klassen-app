@@ -30,7 +30,7 @@
     <span class="stufe"><span class="leise">Plätze je Reihe</span><button type="button" data-feld="spalten" data-schritt="-1" aria-label="Ein Platz je Reihe weniger">−</button><input type="number" id="spalten" min="2" max="10" inputmode="numeric" aria-label="Plätze je Reihe"><button type="button" data-feld="spalten" data-schritt="1" aria-label="Ein Platz je Reihe mehr">+</button></span>
     <button id="schuelerPlus" title="Einen einzelnen Schüler in diese Klasse aufnehmen">+ Schüler …</button>
     <button id="raumPlus" title="Einen eigenen Sitzplan für einen weiteren Raum anlegen (übernimmt zuerst diesen)">+ Raum …</button>
-    <span class="leise">Zwischen zwei Tische tippen: dieses Stück wird Durchgang (ein/aus)</span>
+    <span class="leise">Bild antippen: Foto aufnehmen oder ändern · Zwischen zwei Tische tippen: dieses Stück wird Durchgang (ein/aus)</span>
   </span>
   <div class="rechts">
     <!-- Rückgängig beim Umsetzen (Wunsch 29.11.2026); immer da, ausgegraut, solange nichts umgesetzt wurde – so springt die Kopfleiste nicht -->
@@ -62,10 +62,8 @@
         <span class="anw-tag"><button type="button" id="anwTagZurueck" aria-label="Voriger Unterrichtstag" title="Voriger Unterrichtstag dieser Klasse">‹</button><button type="button" id="anwTagKnopf" title="Gehaltene Stunden: Tag und Klasse wählen"><b id="anwDatum"></b> <span aria-hidden="true">▾</span></button><button type="button" id="anwTagVor" aria-label="Nächster Unterrichtstag" title="Nächster Unterrichtstag dieser Klasse">›</button><button type="button" id="anwTagHeute" hidden>Heute</button></span>
         <span id="anwText"></span>
         <label class="schalter anw-tag-aendern" id="anwTagAendernL" hidden title="Anwesenheit an diesem vergangenen Tag nachtragen oder korrigieren"><input type="checkbox" id="anwTagAendern"> an diesem Tag ändern</label>
-        <label class="schalter anw-erfassen" title="An: Bild antippen wechselt die Anwesenheit. Aus: Bild antippen zeigt nur die Details, der Status bleibt."><input type="checkbox" id="anwErfassen" checked> Anwesenheit erfassen</label>
         <button id="anwAlleDa">Alle offenen: anwesend</button><button id="untisKnopf" class="haupt">Liste für WebUntis …</button>
-        <span class="leise anw-hinweis-an">Bild antippen: ? → ✓ anwesend → ✕ fehlt → 🕘 kam später (jetzt) → ? wieder offen. Uhrzeiten (kam später, ging früher, zwischendurch weg) rechts unter „Heute“.</span>
-        <span class="leise anw-hinweis-aus">„Anwesenheit erfassen“ ist aus: Bild antippen zeigt nur die Anwesenheit und die Fehlzeiten, der Status bleibt.</span>
+        <span class="leise anw-hinweis-an">Bild antippen, dann in den Details einstellen: anwesend, zeitweise abwesend (mit Uhrzeiten) oder abwesend. Das Antippen selbst ändert nichts.</span>
         <span class="leise anw-hinweis-gesperrt">Vergangener Tag: Bild antippen zeigt nur, wer da war. Nachtragen oder korrigieren: „an diesem Tag ändern“ anhaken.</span>
       </div>
       <div class="plaetze" id="plaetze"></div>
@@ -81,6 +79,8 @@
 </main>
 
 <footer class="fuss">
+  <!-- Verbindung zu Moodle (Wunsch 02.12.2026): immer gleich groß, damit der Sitzplan bei den Verbindungsversuchen nicht springt; antippen = verbinden bzw. anmelden -->
+  <button type="button" id="moodleKnopf" class="moodle-knopf nur-moodle"><i aria-hidden="true"></i><span id="moodleKnopfText">Moodle: verbinde …</span></button>
   <span id="heuteZahl"></span>
   <span class="legende"><span class="lp da">●</span> anwesend · <span class="lp spaet">●</span> zeitweise weg ·<span class="lp weg">●</span> fehlt · <span class="lh">✓</span> heute bewertet</span>
   <span id="sicherungHinweis"></span>

@@ -136,15 +136,9 @@ body.anwesenheit .nur-anwesenheit { display: flex !important; }
 .seite > .anw-leiste #anwDatum { font-size: 17px; }
 .seite > .anw-leiste .anw-tag-aendern { flex-basis: 100%; font-weight: 600; }
 .seite > .anw-leiste #anwText { flex-basis: 100%; }
-.seite > .anw-leiste .anw-erfassen { flex-basis: 100%; font-weight: 600; }
 .seite > .anw-leiste > .leise { flex-basis: 100%; font-size: 13px; }
+.seite > .anw-leiste > #anwAlleDa, .seite > .anw-leiste > #untisKnopf { flex: 1 1 auto; padding: 6px 8px; font-size: 14px; white-space: nowrap; } /* beide in einer Zeile (Stand .39) */
 .seite > .anw-leiste.mit-auswahl > .leise { display: none; } /* mit gewähltem Schüler zählt der Platz für seine Details */
-/* Schalter „Anwesenheit erfassen“ (Wunsch 27.11.2026 ~23:55: „… dass man eventuell auch einfach nur die Bilder antippen kann, um die Anwesenheiten zu sehen und
-   dass sich nicht gleich dann der Anwesenheitsstatus verändert.“) – aus: Antippen wählt nur aus, „Alle offenen: anwesend“ ist weg. */
-.anw-erfassen input { accent-color: var(--gruen); }
-.anw-hinweis-aus { display: none; }
-body.anw-ansehen .anw-hinweis-an, body.anw-ansehen #anwAlleDa { display: none; }
-body.anw-ansehen .anw-hinweis-aus { display: inline; }
 /* Tag wählen (seit Stand .37, Wunsch 29.11.2026): ‹ Datum ▾ › Heute; vergangener Tag gelb und nur zum Ansehen, bis „an diesem Tag ändern“ angehakt ist */
 .anw-tag { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .anw-tag button { padding: 6px 10px; }
@@ -153,7 +147,7 @@ body.anw-ansehen .anw-hinweis-aus { display: inline; }
 body.anw-vergangen #anwTagKnopf { background: var(--warn-weich); border-color: var(--warn); color: var(--warn); }
 .anw-tag-aendern input { accent-color: var(--warn); }
 .anw-hinweis-gesperrt { display: none; }
-body.anw-gesperrt .anw-hinweis-an, body.anw-gesperrt .anw-hinweis-aus, body.anw-gesperrt #anwAlleDa { display: none; }
+body.anw-gesperrt .anw-hinweis-an, body.anw-gesperrt #anwAlleDa { display: none; }
 body.anw-gesperrt .anw-hinweis-gesperrt { display: inline; }
 .tage-liste { display: flex; flex-direction: column; gap: 6px; max-height: 62vh; overflow: auto; margin-top: 8px; }
 .tage-tag { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--leise); }
@@ -200,6 +194,9 @@ body.bearbeiten .platz .nr { display: block; }
 }
 .karte { touch-action: none; } /* Ziehen auf dem iPad in beiden Betriebsarten */
 body.bearbeiten .karte { cursor: grab; }
+/* Kamera-Zeichen in „Sitzplan bearbeiten“: Bild antippen = Foto aufnehmen oder ändern (Stand .39, Wunsch 02.12.2026) */
+body.bearbeiten .karte:not(.geist) .bild::after { content: ''; position: absolute; right: 3px; bottom: 3px; width: 20px; height: 20px; border-radius: 10px; pointer-events: none;
+  background: rgba(255, 255, 255, .9) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23222' stroke-width='1.7' stroke-linejoin='round'%3E%3Cpath d='M2 5.5h3L6.3 3.5h5.4L13 5.5h3v9H2z'/%3E%3Ccircle cx='9' cy='9.8' r='2.6'/%3E%3C/svg%3E") center / 13px no-repeat; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
 .karte.gewaehlt { border-color: var(--akzent); box-shadow: 0 0 0 3px var(--akzent-weich); }
 .karte.blitz { animation: blitz .5s; }
 @keyframes blitz { 0% { background: var(--ziel); } 100% { background: var(--flaeche); } }
@@ -286,6 +283,35 @@ body.noten-zeigen .note.da { display: block; }
 .fuss { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--linie); font-size: 12px; color: var(--leise); background: var(--flaeche); }
 .fuss .warn { color: var(--warn); font-weight: 600; }
 .fuss .rechts { font-size: 12px; }
+/* Verbindung zu Moodle (Stand .39, Wunsch 02.12.2026): Knopf mit fester Größe, Fußzeile der Moodle-Fassung immer gleich hoch – vorher wechselte ihr Text bei jedem
+   Verbindungsversuch zwischen kurz und lang, die Fußzeile wurde höher und der Sitzplan passte sich neu ein („zuckelt immer das Bild“). */
+.moodle-knopf { flex: none; display: inline-flex; align-items: center; gap: 8px; width: 290px; height: 32px; min-height: 32px; padding: 0 12px; border-radius: 16px; font-size: 13px; font-weight: 600;
+  white-space: nowrap; overflow: hidden; }
+.moodle-knopf i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--grau); }
+.moodle-knopf span { overflow: hidden; text-overflow: ellipsis; }
+.moodle-knopf:disabled { opacity: 1; }
+.moodle-knopf[data-art="an"] i { background: var(--gruen); }
+.moodle-knopf[data-art="an"] { font-weight: 500; }
+.moodle-knopf[data-art="aus"] { background: var(--warn-weich); border-color: var(--warn); color: var(--warn); }
+.moodle-knopf[data-art="aus"] i { background: var(--warn); }
+.moodle-knopf[data-art="anmelden"] { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+.moodle-knopf[data-art="anmelden"] i { background: #fff; }
+body.moodle .fuss { padding-top: 4px; padding-bottom: calc(4px + env(safe-area-inset-bottom)); }
+body.moodle .fuss #speicherOrt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+@media (min-width: 1001px) {
+  body.moodle .fuss { flex-wrap: nowrap; height: calc(41px + env(safe-area-inset-bottom)); flex: none; overflow: hidden; }
+  body.anwesenheit.moodle .legende, body.stand.moodle .legende { display: none; } /* die Punkte gibt es nur in „Bewerten“ und „Sitzplan bearbeiten“ */
+  body.moodle .fuss > span { white-space: nowrap; }
+  body.moodle .fuss .legende { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  body.moodle .fuss .rechts { flex: 1 1 0; min-width: 225px; display: flex; flex-flow: row nowrap; align-items: center; gap: 10px; justify-content: flex-end; }
+  body.moodle .fuss .rechts > * { flex: none; }
+  body.moodle .fuss .rechts #speicherOrt { flex: 0 1 auto; }
+}
+@media (max-width: 1000px) {
+  .moodle-knopf { flex: 1 0 100%; width: 100%; height: 36px; }
+  body.moodle .fuss .rechts { flex: 1 0 100%; min-width: 0; }
+  body.moodle .fuss #speicherOrt { display: block; }
+}
 .banner { background: var(--warn-weich); color: var(--warn); padding: 8px 14px; font-size: 13px; border-bottom: 1px solid var(--linie); }
 
 .start { max-width: 560px; margin: 40px auto; text-align: center; display: grid; gap: 12px; }
@@ -395,6 +421,22 @@ body.stand .punkt, body.stand .haken { display: none; }
    Seit Stand .26 liegen die Zeichen IN der Kachel (die Tische stehen ohne Abstand, außen würden sie den Nachbarn verdecken). */
 .anw-editor { display: grid; gap: 8px; }
 .anw-zeiten { display: grid; gap: 6px; }
+/* Details in „Anwesenheit“ (seit Stand .39, Wunsch 02.12.2026): großes Foto (5 : 6) links, die fünf Knöpfe rechts daneben in gleicher Höhe, Uhrzeiten darunter */
+.anw-gross { display: grid; grid-template-columns: minmax(0, 195px) minmax(140px, 1fr); gap: 10px 12px; align-items: stretch; }
+.anw-gross > .bild { width: 100%; height: auto; aspect-ratio: 5 / 6; align-self: start; border-radius: 12px; font-size: 56px; cursor: pointer; position: relative; }
+.anw-gross > .bild img { position: absolute; inset: 0; object-position: 50% 25%; }
+.anw-gross .anw-wahl { flex-flow: column nowrap; align-items: stretch; gap: 6px; }
+.anw-gross .anw-wahl button { flex: 1 1 42px; max-height: 60px; min-height: 42px; padding: 2px 6px; font-size: 15px; font-weight: 600; line-height: 1.15; }
+.anw-gross .anw-wahl button.anw-spaet { color: var(--w4); border-color: var(--w4); }
+.anw-wahl button.an.anw-offen { background: var(--grau); border-color: var(--grau); color: #fff; }
+.anw-gross .anw-wahl button.an { opacity: 1; }
+.anw-gross .anw-wahl button.an.anw-spaet { color: #fff; }
+.anw-gross > :not(.bild):not(.anw-wahl) { grid-column: 1 / -1; }
+.anw-gross .anw-zeitraum .anw-zr-text { color: var(--text); font-size: 15px; }
+.anw-gross .anw-zeitraum input[type=time] { font-weight: 600; font-size: 17px; }
+.anw-wahl-hinweis { font-size: 12px; }
+.anw-kopf-tag { margin-left: auto; white-space: nowrap; font-size: 13px; }
+.anw-kopf-tag + .zu { margin-left: 0; }
 .anw-zeitraum { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; }
 .anw-zeitraum input[type=time] { min-height: 40px; font-size: 16px; }
 .anw-zeitraum .anw-zr-text { color: var(--w4); font-weight: 600; font-size: 13px; }
