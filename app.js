@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-02.40';
+  const STAND = '2026-12-02.41';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -51,7 +51,8 @@
   const grundKriterien = () => [
     { id: 'k1', name: 'Selbstständigkeit', gewicht: 1 }, { id: 'k2', name: 'Teamarbeit', gewicht: 1 },
     { id: 'k3', name: 'Fachliche Umsetzung', gewicht: 2 }, { id: 'k4', name: 'Sorgfalt und Sicherheit', gewicht: 1 },
-    { id: 'k5', name: 'Präsentation', gewicht: 1 }, { id: 'k6', name: 'Soziales Verhalten', gewicht: 1 }];
+    { id: 'k5', name: 'Präsentation', gewicht: 1 }, { id: 'k6', name: 'Soziales Verhalten', gewicht: 1 },
+    { id: 'k7', name: 'Mitarbeit', gewicht: 1 }]; // Mitarbeit: Wunsch 02.12.2026 ~22:40 (in den Daten des Lehrers ergänzt; hier nur für neue Geräte ohne Daten)
   const grund = () => ({ app: 'klassen-app', version: 2, klasse: null, kriterien: grundKriterien(), klassen: {}, letzteSicherung: null });
   // Daten aus älteren Ständen nachrüsten. Version 2 (Wunsch 27.11.2026): Kriterium „Soziales Verhalten“ einmalig dazu –
   // wer es danach im Menü löscht, bekommt es nicht wieder. Leere Kriterien zählen in der Note nicht mit (noteVon).
