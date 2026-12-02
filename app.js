@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-02.42';
+  const STAND = '2026-12-02.43';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -1822,7 +1822,7 @@
   // Bewertungsaspekt. Auf dem Gerät bleibt nur, was noch nicht gesendet ist. Die Wege sind am 27.11.2026 erprobt (03-Moodle.md).
   const MO = { sk: '', ctx: '', repo: '4', rev: 0, zuletzt: null, bereit: false, laeuft: false, nochmal: false, timer: null, fotoAuftraege: new Map(), origAuftraege: new Map(), kurse: null,
     fotoOffen: new Map(), origOffen: new Map(), fotoVer: new Map(), origVer: new Map(), fotoHolt: false, fotoNochmal: false, fotoTimer: null, // …Offen: noch zu holen, …Ver: vorhandene Version
-    konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', verbunden: '', listeFehlt: true, vollstaendig: false, geraetFehlt: new Map() };
+    konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', verbunden: '', gepuffert: false, listeFehlt: true, vollstaendig: false, geraetFehlt: new Map() };
   const ORDNER = '/klassen-app/', FOTO_ORDNER = '/klassen-app/fotos/', ORIG_ORDNER = '/klassen-app/fotos/original/';
   MO.ajax = async (methodname, args, nochmal = true) => {
     try { return await MO.ajax1(methodname, args); } catch (e) {
@@ -2115,7 +2115,10 @@
   const beschaeftigt = () => !!zug || MO.sperre > 0 || !!document.querySelector('dialog[open]')
     || !!(document.activeElement && document.activeElement.matches('textarea, input:not([type]), input[type=text], input[type=time], input[type=number], input[type=date]'));
   const sobaldFrei = () => { if (beschaeftigt()) MO.timer = setTimeout(sobaldFrei, 2000); else moodleSpeichern(); }; // wartet ohne Anfragen an Moodle
+  // 🔴 Eine zurückgenommene Eingabe darf nicht im Gerätespeicher liegen bleiben (Stand .43): Auf dem Schul-iPad stand am 02.12.2026 ein sofort zurückgestelltes „anwesend“ noch als
+  // ungesendet dort und wäre beim nächsten Start wieder aufgetaucht. MO.gepuffert = auf dem Gerät liegt etwas Ungesendetes → sobald nichts mehr offen ist, wird es gelöscht.
   function puffern() {
+    MO.gepuffert = moodleOffen();
     const p = moodleOffen() ? DB.schreibAlle('kv', [['ausstehend', st], ['ausstehendInfo', { rev: MO.rev, basis: MO.basis, konto: MO.konto }]])
       : DB.loeschAlle('kv', ['ausstehend', 'ausstehendInfo']);
     return p.catch((e) => banner('Auf diesem Gerät lässt sich nichts zwischenspeichern (' + ((e && e.message) || e) + '). Bitte die App offen lassen, bis unten „gespeichert“ steht.'));
@@ -2129,7 +2132,7 @@
   }
   function moodleMerken(sofort) {
     if (!IN_MOODLE || !MO.bereit) return;
-    if (!sofort && !moodleOffen()) return;
+    if (!sofort && !moodleOffen()) { if (MO.gepuffert) puffern(); return; }
     puffern();
     clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 2500);
     if (MO.fehler) speicherStand('⚠ Nur auf diesem Gerät gemerkt, noch nicht in Moodle (' + (lageText[MO.fehler] || 'keine Verbindung zu Moodle') + ') – wird gesendet, sobald Moodle wieder verbunden ist.', MO.fehler === 'anmelden');
@@ -2170,7 +2173,7 @@
           await vollstaendigMerken(false); await puffern(); geladen = true; MO.listeFehlt = true; // vielleicht mit neuen Fotos → Liste neu prüfen
           if (MO.bereit) { zeichne(); if (hinweis) zeigeMeldung(hinweis); }
         }
-        if (!moodleOffen()) { await kopieMerken(); break; } // nichts zu senden
+        if (!moodleOffen()) { await kopieMerken(); if (MO.gepuffert) await puffern(); break; } // nichts zu senden
         const rev = Math.max(Date.now(), (fern ? fern.rev : 0) + 1), jetzt = JSON.stringify(st), version = JSON.parse(jetzt).fotoV || {};
         const auftraege = [{ pfad: ORDNER, name: 'daten.json', blob: new Blob(['{"app":"klassen-app","stand":' + JSON.stringify(STAND) + ',"rev":' + rev + ',"zustand":' + jetzt + '}'], { type: 'application/json' }) }];
         const alsBlob = async (url) => (url ? (await fetch(url)).blob() : null);
@@ -2230,7 +2233,7 @@
     try { // noch nicht Gesendetes geht vor – mit dem gemeinsamen Stand, auf dem es aufbaut
       const lokal = await DB.lies('kv', 'ausstehend'), info = await DB.lies('kv', 'ausstehendInfo');
       if (lokal && lokal.klassen) {
-        st = Object.assign(grund(), lokal); sofort = true;
+        st = Object.assign(grund(), lokal); sofort = true; MO.gepuffert = true;
         MO.rev = info ? info.rev : 0; MO.basis = info ? info.basis : null; MO.zuletzt = MO.basis; if (info && info.konto) MO.konto = info.konto;
       }
       for (const [k, v] of await DB.alle('fotos')) { if (k.startsWith('o:')) MO.origAuftraege.set(k.slice(2), v); else { fotos.set(k, v); MO.fotoAuftraege.set(k, v); } }
