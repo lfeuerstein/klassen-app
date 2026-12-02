@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-02.39';
+  const STAND = '2026-12-02.40';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -2084,6 +2084,16 @@
   // Eigene Datenbank (OFF), damit ältere App-Stände aus dem Browser-Zwischenspeicher die gespeicherten Fotos nicht für ungesendete halten.
   const OFFLINE_KEY = 'klassen-app-offline';
   const offlineAn = () => { try { return IN_MOODLE && localStorage.getItem(OFFLINE_KEY) === '1'; } catch (e) { return false; } };
+  // 🔴 Moodle leert bei einer neuen Moodle-Fassung den ganzen localStorage (lib/amd/src/storagewrapper.js: storage.clear()) – auch unseren Merker. Auf dem Schul-iPad war der
+  // Schalter am 02.12.2026 nach einer Moodle-Anmeldung „aus“, obwohl die Kopie vollständig da war; ein Start ohne Internet hätte keine Klassen gezeigt. Die Kopie in der
+  // eigenen Datenbank überlebt das, und „Ausschalten“ leert sie → liegt dort ein Stand, war der Schalter an (Stand .40).
+  async function offlineHerstellen() {
+    if (!IN_MOODLE || offlineAn()) return;
+    try {
+      if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'klassen-app-offline')) return; // nie eine leere Datenbank anlegen
+      if (await OFF.lies('kv', 'stand')) localStorage.setItem(OFFLINE_KEY, '1');
+    } catch (e) { /* dann bleibt der Schalter aus */ }
+  }
   // Auf dem Gerät speichern; was nicht geklappt hat, steht in MO.geraetFehlt (dann zeigt die App nie „bereit“)
   const geraet = async (was, f) => { if (!offlineAn()) return; try { await f(OFF); MO.geraetFehlt.delete(was); } catch (e) { MO.geraetFehlt.set(was, (e && e.message) || 'Speicher voll?'); } };
   const originalAufGeraet = (id, daten, v) => geraet('o:' + id, async (o) => {
@@ -2263,6 +2273,7 @@
   async function moodleStart() {
     document.body.classList.add('moodle'); speicherStand('Daten in Moodle · verbinde …');
     MO.zuletzt = JSON.stringify(st); let sofort = false;
+    await offlineHerstellen();
     if (offlineAn()) { // Kopie auf dem Gerät: sofort da, auch ohne Internet
       try {
         const k = await OFF.lies('kv', 'stand');
