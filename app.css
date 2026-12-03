@@ -273,6 +273,8 @@ body.noten-zeigen .note.da { display: block; }
 @media (max-height: 900px) { .seite > .kriterium { padding: 3px 0; } .seite > .kriterium + .kriterium { margin-top: -9px; } }
 .kriterium .kn { font-weight: 600; font-size: 14px; -webkit-hyphens: auto; hyphens: auto; overflow-wrap: break-word; } /* „Selbstständigkeit“ schob die Knöpfe über den Rand (iPad 27.11.2026) */
 .kriterium .ks { font-size: 12px; color: var(--leise); }
+.seite > .krit-aendern { justify-self: start; align-self: flex-start; background: none; border: 0; padding: 2px 0; min-height: 0; color: var(--akzent); font-size: 13px; cursor: pointer; } /* Stand .46 */
+.krit-aus { align-items: center; justify-content: space-between; } .krit-aus span { color: var(--leise); }
 .werte { display: flex; gap: 5px; }
 .wert { width: 44px; height: 44px; min-height: 44px; padding: 0; font-weight: 700; font-size: 16px; color: #fff; border: 0; }
 .wert[data-w="++"] { background: var(--w1); } .wert[data-w="+"] { background: var(--w2); } .wert[data-w="o"] { background: var(--w3); }

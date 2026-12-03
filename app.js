@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-03.45';
+  const STAND = '2026-12-03.46';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -61,7 +61,10 @@
       if (!st.kriterien.some((k) => /soziales\s+verhalten/i.test(k.name))) st.kriterien.push({ id: 'k6', name: 'Soziales Verhalten', gewicht: 1 });
       st.version = 2;
     }
+    // Ein leeres Kriterium wurde hier gelöscht, aber ein anderes Gerät hatte (ohne Internet) schon damit bewertet: ausgeblendet zurückholen, keine Bewertung geht verloren
+    for (const g of st.kriterienGeloescht || []) if (!st.kriterien.some((k) => k.id === g.id) && bewertungenZu(g.id)) st.kriterien.push({ id: g.id, name: g.name, gewicht: g.gewicht, aus: true });
   }
+  function bewertungenZu(id) { let n = 0; for (const d of Object.values(st.klassen)) for (const l of Object.values(d.protokoll || {})) for (const e of l) if (e.k === id && e.w) n++; return n; }
   let st = grund();
   const fotos = new Map();
 
@@ -709,6 +712,7 @@
     }
 
     for (const k of st.kriterien) {
+      if (k.aus) continue; // ausgeblendet: nicht mehr zum Bewerten, vorhandene Bewertungen zählen weiter (Protokoll, Note)
       const z = document.createElement('div'); z.className = 'kriterium';
       const t = document.createElement('div'); const je = nv.je[k.id];
       t.innerHTML = '<div class="kn"></div>';
@@ -750,6 +754,7 @@
       }
       seite.append(z);
     }
+    const ka = document.createElement('button'); ka.type = 'button'; ka.className = 'krit-aendern'; ka.textContent = '✎ Kriterien ändern …'; ka.addEventListener('click', kriterienOeffnen); seite.append(ka);
     const zb = document.createElement('div'); zb.className = 'zeile';
     zb.innerHTML = '<input type="text" class="bemerkung" placeholder="Bemerkung – kommt an den nächsten Tipp oder mit „Notieren“ allein" enterkeyhint="done"><button>Notieren</button>';
     const inp = zb.querySelector('input');
@@ -1360,19 +1365,43 @@
 
   // ---------- Kriterien ----------
   function kriterienOeffnen() { zeichneKriterien(); $('kriterienDlg').showModal(); }
+  // Löschen nur ohne Bewertungen, sonst höchstens ausblenden (Wunsch 03.12.2026: „… wenn schon Kriterien befüllt sind, dann soll man sie nicht löschen können, sondern nur
+  // maximal eben ausblenden.“). Gezählt wird über alle Klassen. Ausgeblendet = nicht mehr zum Bewerten; vorhandene Bewertungen zählen weiter in die Note (aus: true).
   function zeichneKriterien() {
     const l = $('kriterienListe'); l.innerHTML = '';
-    st.kriterien.forEach((k, i) => {
+    for (const k of st.kriterien.filter((x) => !x.aus)) {
       const z = document.createElement('div'); z.className = 'zeile'; z.style.marginBottom = '6px';
       const n = document.createElement('input'); n.type = 'text'; n.value = k.name; n.addEventListener('input', () => { k.name = n.value; sichern(); });
       const g = document.createElement('input'); g.type = 'number'; g.min = 0; g.max = 5; g.value = k.gewicht; g.title = 'Gewicht'; g.inputMode = 'numeric';
       g.addEventListener('input', () => { k.gewicht = Math.max(0, Number(g.value) || 0); sichern(); });
-      const x = document.createElement('button'); x.textContent = 'entfernen'; x.className = 'gefahr';
-      x.addEventListener('click', () => { if (!confirm('Kriterium „' + k.name + '“ entfernen? Schon gegebene Bewertungen dazu zählen dann nicht mehr in die Note.')) return; st.kriterien.splice(i, 1); zeichneKriterien(); sichern(); });
+      const anzahl = bewertungenZu(k.id), x = document.createElement('button');
+      if (anzahl) {
+        x.textContent = 'ausblenden'; x.title = anzahl + (anzahl === 1 ? ' Bewertung' : ' Bewertungen') + ' – deshalb nicht löschbar';
+        x.addEventListener('click', () => { k.aus = true; zeichneKriterien(); sichern(); });
+      } else {
+        x.textContent = 'löschen'; x.className = 'gefahr';
+        x.addEventListener('click', () => {
+          if (bewertungenZu(k.id)) { zeichneKriterien(); return; } // inzwischen von einem anderen Gerät bewertet
+          if (!confirm('Kriterium „' + k.name + '“ löschen? Es gibt noch keine Bewertung dazu.')) return;
+          st.kriterien.splice(st.kriterien.indexOf(k), 1); st.kriterienGeloescht = (st.kriterienGeloescht || []).filter((y) => y.id !== k.id).concat({ id: k.id, name: k.name, gewicht: k.gewicht });
+          zeichneKriterien(); sichern();
+        });
+      }
       z.append(n, g, x); l.append(z);
-    });
+    }
+    const aus = st.kriterien.filter((x) => x.aus);
+    if (aus.length) { const t = document.createElement('p'); t.className = 'leise'; t.style.margin = '10px 0 6px'; t.textContent = 'Ausgeblendet (vorhandene Bewertungen zählen weiter):'; l.append(t); }
+    for (const k of aus) {
+      const z = document.createElement('div'); z.className = 'zeile krit-aus'; z.style.marginBottom = '6px';
+      const n = document.createElement('span'), b = bewertungenZu(k.id); n.textContent = k.name + ' (' + b + (b === 1 ? ' Bewertung' : ' Bewertungen') + ')';
+      const w = document.createElement('button'); w.textContent = 'wieder einblenden'; w.addEventListener('click', () => { delete k.aus; zeichneKriterien(); sichern(); });
+      z.append(n, w); l.append(z);
+    }
   }
-  $('kritNeu').addEventListener('click', () => { st.kriterien.push({ id: neueId('k'), name: 'Neues Kriterium', gewicht: 1 }); zeichneKriterien(); sichern(); });
+  $('kritNeu').addEventListener('click', () => {
+    const neu = { id: neueId('k'), name: 'Neues Kriterium', gewicht: 1 }; st.kriterien.push(neu); zeichneKriterien(); sichern();
+    const f = [...$('kriterienListe').querySelectorAll('input[type="text"]')].pop(); if (f) { f.focus(); f.select(); } // gleich den Namen eintippen
+  });
   $('kriterienDlg').addEventListener('close', () => zeichne());
 
   // ---------- Datei abgeben (iPad: Teilen-Menü → „In Dateien sichern“) ----------
