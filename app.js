@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-02.43';
+  const STAND = '2026-12-03.44';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -1038,13 +1038,18 @@
   });
 
   // ---------- Liste für WebUntis (Wunsch 27.11.2026): Anwesenheit in der Reihenfolge von WebUntis, zum Übertragen von Hand ----------
-  const nachname = (n) => { const t = n.trim().split(/\s+/); return t[t.length - 1] || n; };
-  const vorname = (n) => n.trim().split(/\s+/).slice(0, -1).join(' ');
-  const untisName = (s) => nachname(s.name) + (vorname(s.name) ? ', ' + vorname(s.name) : '');
+  // Nachname wie in Moodle (auch mehrteilig: „von Berg“), sonst das letzte Wort. Der getrennte Nachname gilt nur, wenn er noch zum Namen passt
+  // (ein späterer CSV-Import ändert nur den ganzen Namen). Bis Stand .43 galt immer das letzte Wort (Lehrer 03.12.2026: M3AH1 stand anders als in WebUntis).
+  const untisNach = (s) => { const n = String(s.name).trim(), g = String(s.nachname || '').trim(); if (g && n.endsWith(g)) return g; const t = n.split(/\s+/); return t[t.length - 1] || n; };
+  const untisVor = (s) => { const n = String(s.name).trim(); return n.slice(0, n.length - untisNach(s).length).trim(); };
+  const untisName = (s) => untisNach(s) + (untisVor(s) ? ', ' + untisVor(s) : '');
   function untisFolge(d) {
-    const nachN = d.schueler.slice().sort((a, b) => nachname(a.name).localeCompare(nachname(b.name), 'de') || a.name.localeCompare(b.name, 'de'));
-    const eigen = (d.untisReihenfolge || []).map((id) => d.schueler.find((s) => s.id === id)).filter(Boolean);
-    return eigen.concat(nachN.filter((s) => !eigen.includes(s)));
+    const nachN = d.schueler.slice().sort((a, b) => untisNach(a).localeCompare(untisNach(b), 'de') || untisVor(a).localeCompare(untisVor(b), 'de'));
+    const folge = (d.untisReihenfolge || []).map((id) => d.schueler.find((s) => s.id === id)).filter(Boolean);
+    if (!folge.length) return nachN;
+    // Wer in der gespeicherten Reihenfolge fehlt (später dazugekommen), steht hinter seinem Vorgänger im Alphabet statt am Ende
+    nachN.forEach((s, i) => { if (folge.includes(s)) return; folge.splice(i ? folge.indexOf(nachN[i - 1]) + 1 : 0, 0, s); });
+    return folge;
   }
   function untisZeilen() {
     const d = kd(), tg = anwTag(d, $('untisTag').value), nur = $('untisNurAbw').checked;
@@ -1082,7 +1087,7 @@
     for (const z of zeilen) { const id = schuelerZuDatei(z, rest); if (id) { folge.push(id); rest.splice(rest.findIndex((s) => s.id === id), 1); } else unbekannt++; }
     if (!folge.length) { alert('Keinen Namen erkannt. Bitte je Zeile einen Namen einfügen, z. B. „Becker, Anna“.'); return; }
     d.untisReihenfolge = folge; zeichne(); zeichneUntis();
-    $('untisInfo').textContent = folge.length + ' Namen erkannt' + (unbekannt ? ', ' + unbekannt + (unbekannt === 1 ? ' Zeile' : ' Zeilen') + ' ohne Treffer' : '') + (rest.length ? '; ' + rest.length + (rest.length === 1 ? ' Schüler fehlt' : ' Schüler fehlen') + ' in der Liste und ' + (rest.length === 1 ? 'steht' : 'stehen') + ' am Ende' : '') + '.';
+    $('untisInfo').textContent = folge.length + ' Namen erkannt' + (unbekannt ? ', ' + unbekannt + (unbekannt === 1 ? ' Zeile' : ' Zeilen') + ' ohne Treffer' : '') + (rest.length ? '; ' + rest.length + (rest.length === 1 ? ' Schüler fehlt' : ' Schüler fehlen') + ' in der Liste und ' + (rest.length === 1 ? 'steht' : 'stehen') + ' nach dem Alphabet dazwischen' : '') + '.';
   });
   $('untisZurueck').addEventListener('click', () => { const d = kd(); d.untisReihenfolge = []; zeichne(); zeichneUntis(); $('untisInfo').textContent = 'Sortiert nach Nachnamen.'; });
   const groesse = () => {
