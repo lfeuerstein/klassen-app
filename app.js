@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-03.44';
+  const STAND = '2026-12-03.45';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -1055,14 +1055,35 @@
     const d = kd(), tg = anwTag(d, $('untisTag').value), nur = $('untisNurAbw').checked;
     return untisFolge(d).map((s, i) => {
       const e = tg[s.id];
-      return { nr: i + 1, name: untisName(s), art: e ? e.s : 'offen', status: !e ? 'nicht erfasst' : e.s === 'da' ? 'anwesend' : e.s === 'weg' ? 'fehlt' : anwText(e) };
+      return { nr: i + 1, name: untisName(s), art: e ? e.s : 'offen', zeichen: untisZeichenArt(e), status: !e ? 'nicht erfasst' : e.s === 'da' ? 'anwesend' : e.s === 'weg' ? 'fehlt' : anwText(e) };
     }).filter((z) => !nur || z.art !== 'da');
   }
+  // Zeichen wie in der WebUntis-App (Wunsch 03.12.2026: „ergänze bitte dort noch die gleichen Symbole“ – nur die Anwesenheit, nicht der Klassenbucheintrag):
+  // grüner Haken = anwesend, rote Uhr = abwesend, gelbe Uhr mit Pfeil zurück = später gekommen. Gespiegelt = früher gegangen, gelbe Uhr = zwischendurch weg
+  // oder mehrere Zeiten, grau gestrichelt = nicht erfasst (diese drei zeigt das Bild des Lehrers nicht, eigene Ergänzung).
+  function untisZeichenArt(e) {
+    if (!e) return 'offen';
+    if (e.s !== 'spaet') return e.s;
+    const z = anwZeiten(e); if (z.length !== 1) return 'mehr';
+    return z[0].von && !z[0].bis ? 'ging' : z[0].von && z[0].bis ? 'mehr' : 'kam';
+  }
+  const UNTIS_ZEICHEN = { // eigene Zeichnung, 24 × 24
+    da: ['anwesend', '<circle cx="12" cy="12" r="10"/><path d="M7.5 12.4l3.1 3 5.9-6.3"/>'],
+    weg: ['abwesend', '<circle cx="12" cy="12" r="10"/><path d="M12 7v5.2l2.8 3.6"/>'],
+    kam: ['später gekommen', '<path d="M3.6 12.6a8.8 8.8 0 1 1 2.5 5.6"/><path d="M1 9.9l2.6 3 3-2.5"/><path d="M12.6 8v4.6h3.6"/>'],
+    ging: ['früher gegangen', '<g transform="matrix(-1 0 0 1 24 0)"><path d="M3.6 12.6a8.8 8.8 0 1 1 2.5 5.6"/><path d="M1 9.9l2.6 3 3-2.5"/></g><path d="M11.4 8v4.6H15"/>'],
+    mehr: ['zeitweise abwesend', '<circle cx="12" cy="12" r="10"/><path d="M12 7v5.2l2.8 3.6"/>'],
+    offen: ['nicht erfasst', '<circle cx="12" cy="12" r="10" stroke-dasharray="3 3.3"/>'],
+  };
+  const untisZeichen = (art) => { const [text, form] = UNTIS_ZEICHEN[art] || UNTIS_ZEICHEN.offen; return '<svg class="uz uz-' + art + '" viewBox="0 0 24 24" role="img" aria-label="' + text + '"><title>' + text + '</title>' + form + '</svg>'; };
   function zeichneUntis() {
     const t = $('untisTabelle'), z = untisZeilen();
-    t.innerHTML = '<tr><th>Nr.</th><th>Name</th><th>Anwesenheit</th></tr>';
-    for (const r of z) { const tr = document.createElement('tr'); tr.className = 'u-' + r.art; for (const x of [r.nr, r.name, r.status]) { const td = document.createElement('td'); td.textContent = x; tr.append(td); } t.append(tr); }
-    if (!z.length) t.insertAdjacentHTML('beforeend', '<tr><td colspan="3" class="leise">Alle anwesend – in WebUntis ist nichts zu ändern.</td></tr>');
+    t.innerHTML = '<tr><th>Nr.</th><th class="uz-spalte"></th><th>Name</th><th>Anwesenheit</th></tr>';
+    for (const r of z) {
+      const tr = document.createElement('tr'), zelle = (x) => { const td = document.createElement('td'); td.textContent = x; tr.append(td); return td; };
+      tr.className = 'u-' + r.art; zelle(r.nr); const u = zelle(''); u.className = 'uz-spalte'; u.innerHTML = untisZeichen(r.zeichen); zelle(r.name); zelle(r.status); t.append(tr);
+    }
+    if (!z.length) t.insertAdjacentHTML('beforeend', '<tr><td colspan="4" class="leise">Alle anwesend – in WebUntis ist nichts zu ändern.</td></tr>');
   }
   function untisOeffnen() {
     const d = kd(); if (!d) return;

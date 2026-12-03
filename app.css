@@ -180,6 +180,10 @@ table.untis th, table.untis td { text-align: left; padding: 6px 8px; border-bott
 table.untis tr.u-weg td { color: var(--w5); font-weight: 600; }
 table.untis tr.u-spaet td { color: var(--w4); font-weight: 600; }
 table.untis tr.u-offen td { color: var(--leise); font-style: italic; }
+table.untis .uz-spalte { width: 40px; padding: 4px 4px 4px 8px; } /* Zeichen wie in WebUntis (Stand .45) */
+table.untis tr > * { vertical-align: middle; }
+.uz { display: block; width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.uz-da { color: #2fbf7a; } .uz-weg { color: #dc4437; } .uz-kam, .uz-ging, .uz-mehr { color: #eab520; } .uz-offen { color: var(--grau); }
 #untisNamen { width: 100%; font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--linie); background: var(--flaeche); color: var(--text); }
 body.bearbeiten .platz { border-color: var(--linie); }
 .platz.ziel, .ablage.ziel { border-color: var(--gruen) !important; background: var(--ziel); }
