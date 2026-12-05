@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-03.46';
+  const STAND = '2026-12-05.47';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -88,7 +88,8 @@
   const finde = (id) => schueler().find((s) => s.id === id);
   const farbe = (t) => { let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 360; return 'hsl(' + h + ' 55% 45%)'; };
   const kuerzel = (n) => n.trim().split(/\s+/).map((x) => x[0] || '').join('').slice(0, 2).toUpperCase();
-  const komma = (x) => x.toFixed(1).replace('.', ',');
+  // kaufmännisch runden wie im Mockup: 2,15 → 2,2 (toFixed allein machte aus 2,15 wegen der Binärdarstellung 2,1; mit Tageswerten öfter, Prüfung 05.12.2026)
+  const komma = (x) => (Math.round(x * 10 + 1e-9) / 10).toFixed(1).replace('.', ',');
   const tag = (d) => new Date(d).toDateString();
   const platzVon = (id) => { const d = kd(); return d ? Object.keys(d.plaetze).find((p) => d.plaetze[p] === id) : undefined; };
 
@@ -287,18 +288,32 @@
     teile.push(liste);
     return teile;
   }
+  // Halbjahre (Noten in Moodle Nr. 37, 05.12.2026: im Notenkurs je Halbjahr eine Zeile „Arbeiten im Unterricht“): Schuljahr 1. August bis 31. Juli,
+  // das 2. Halbjahr beginnt am 1. Februar. Bis Stand .46 nahm „ganzes Schuljahr“ alle Tipps aller Jahre.
+  const sjVon = (t) => { const d = new Date(t); return d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1; };
+  const hjSchl = (t) => { const m = new Date(t).getMonth(); return sjVon(t) * 2 + (m >= 7 || m === 0 ? 0 : 1); }; // fortlaufende Nummer des Halbjahres
+  const sjName = (j) => j + '/' + String(j + 1).slice(2);
+  const hjName = (n) => ((n % 2) + 1) + '. Halbjahr ' + sjName(Math.floor(n / 2));
+  const zeitraumName = (z) => z === 'hj' ? hjName(hjSchl(Date.now())) : z === 'hjv' ? hjName(hjSchl(Date.now()) - 1) : z === 'sj' ? 'Schuljahr ' + sjName(sjVon(Date.now())) : z === '30' ? 'letzte 30 Tage' : z === 'heute' ? 'heute' : 'alle Tage';
   const eintraege = (id, zeitraum) => {
-    const l = (kd() && kd().protokoll[id]) || [];
-    if (zeitraum === 'heute') return l.filter((e) => tag(e.zeit) === tag(Date.now()));
-    if (zeitraum === '30') return l.filter((e) => Date.now() - e.zeit < 30 * 864e5);
+    const l = (kd() && kd().protokoll[id]) || [], jetzt = Date.now();
+    if (zeitraum === 'heute') return l.filter((e) => tag(e.zeit) === tag(jetzt));
+    if (zeitraum === '30') return l.filter((e) => jetzt - e.zeit < 30 * 864e5);
+    if (zeitraum === 'hj') return l.filter((e) => hjSchl(e.zeit) === hjSchl(jetzt));
+    if (zeitraum === 'hjv') return l.filter((e) => hjSchl(e.zeit) === hjSchl(jetzt) - 1);
+    if (zeitraum === 'sj') return l.filter((e) => sjVon(e.zeit) === sjVon(jetzt));
     return l;
   };
+  // Tageswerte (Wunsch 03.12.2026: „… nicht für jede einzelne Bewertung eine eigene Bewertungskategorie machen. So haben die Schüler ja am Ende dann 100 Noten“;
+  // im Plan der Zentrale am 04.12. angenommen): je Kriterium wird erst jeder Tag zu einem Wert (Mittel der Tipps dieses Tages), dann zählen alle Tage gleich.
   const noteVon = (id, zeitraum) => {
-    let summe = 0, gew = 0; const je = {};
+    let summe = 0, gew = 0; const je = {}, l = eintraege(id, zeitraum);
     for (const k of st.kriterien) {
-      const w = eintraege(id, zeitraum).filter((e) => e.k === k.id && e.w).map((e) => WERT[e.w]);
-      if (!w.length) continue;
-      const m = w.reduce((a, b) => a + b, 0) / w.length; je[k.id] = { m, n: w.length };
+      const tage = {};
+      for (const e of l) if (e.k === k.id && e.w) (tage[tag(e.zeit)] = tage[tag(e.zeit)] || []).push(WERT[e.w]);
+      const tw = Object.values(tage).map((w) => w.reduce((a, b) => a + b, 0) / w.length);
+      if (!tw.length) continue;
+      const m = tw.reduce((a, b) => a + b, 0) / tw.length; je[k.id] = { m, n: Object.values(tage).reduce((a, w) => a + w.length, 0), tage: tw.length };
       summe += m * k.gewicht; gew += k.gewicht;
     }
     return { note: gew ? summe / gew : null, je };
@@ -436,7 +451,7 @@
     const p = document.createElement('div');
     p.className = 'punkt' + ((a && a.s === 'weg') || (!a && heute.some((e) => e.abw)) ? ' abwesend' : a && a.s === 'spaet' ? ' spaet' : a && a.s === 'da' ? ' da' : '');
     if (heute.some((e) => !e.abw)) { const h = document.createElement('div'); h.className = 'haken'; h.textContent = '✓'; k.append(h); }
-    const no = document.createElement('div'); const nv = noteVon(s.id, 'alle').note;
+    const no = document.createElement('div'); const nv = noteVon(s.id, 'hj').note;
     no.className = 'note' + (nv === null ? '' : ' da'); no.textContent = nv === null ? '' : komma(nv);
     const an = document.createElement('div'); an.className = 'anw';
     an.textContent = !a ? '?' : a.s === 'da' ? '✓' : a.s === 'weg' ? '✕' : anwKurz(a);
@@ -688,12 +703,14 @@
     if (modus === 'stand') { zeichneStandSeite(s); return; }
     if (modus === 'anwesenheit') { zeichneAnwSeite(s); return; }
     if (!s) { seite.insertAdjacentHTML('afterbegin', '<div class="leer">' + (kd() ? 'Ein Gesicht antippen,<br>um schnell zu bewerten.' : '') + '</div>'); return; }
-    const nv = noteVon(s.id, 'alle');
+    const nv = noteVon(s.id, 'hj');
     const kopf = document.createElement('div'); kopf.className = 'kopf';
     const b = bildEl(s);
     const h = document.createElement('h2'); h.textContent = s.name;
     const g = document.createElement('div'); g.className = 'gesamt';
-    g.innerHTML = '<span class="leise">Projektkompetenz</span><b></b>';
+    // Halbjahr in einer eigenen kleinen Zeile: in einer Zeile mit „Projektkompetenz“ brachen Beschriftung und Schülername um (Prüfung 05.12.2026)
+    g.innerHTML = '<span class="leise">Projektkompetenz</span><span class="leise hj"></span><b></b>';
+    g.querySelector('.hj').textContent = ((hjSchl(Date.now()) % 2) + 1) + '.\u00a0Halbjahr';
     g.querySelector('b').textContent = notenZeigen() ? (nv.note === null ? '–' : komma(nv.note)) : '•••';
     const zu = document.createElement('button'); zu.className = 'zu'; zu.textContent = '✕'; zu.title = 'Schließen';
     zu.addEventListener('click', () => { gewaehlt = null; zeichne(); });
@@ -723,7 +740,9 @@
       let ks;
       if (liste.length) {
         ks = document.createElement('button'); ks.type = 'button'; ks.className = 'ks ks-knopf';
-        ks.textContent = (offen ? '▾ ' : '▸ ') + liste.length + (liste.length === 1 ? ' Eintrag' : ' Einträge') + (je && notenZeigen() ? ' · Ø ' + komma(je.m) : '');
+        // Zahl und Ø aus demselben Halbjahr; ältere Einträge getrennt nennen – die aufgeklappte Liste zeigt weiter alle (dort wird auch gelöscht)
+        const nHj = je ? je.n : 0, aelter = liste.filter((e) => hjSchl(e.zeit) < hjSchl(Date.now())).length;
+        ks.textContent = (offen ? '▾ ' : '▸ ') + nHj + (nHj === 1 ? ' Eintrag' : ' Einträge') + (aelter ? ' (+' + aelter + ' ältere)' : '') + (je && notenZeigen() ? ' · Ø ' + komma(je.m) : '');
         ks.addEventListener('click', () => { if (offen) offeneKriterien.delete(schl); else offeneKriterien.add(schl); zeichneSeite(); });
       } else { ks = document.createElement('div'); ks.className = 'ks'; ks.textContent = 'noch nichts'; }
       t.append(ks);
@@ -1424,10 +1443,10 @@
     const zr = $('zeitraum').value, datum = new Date().toLocaleDateString('de-DE');
     return schueler().map((s) => {
       const nv = noteVon(s.id, zr); if (nv.note === null && !eintraege(s.id, zr).some((e) => e.text)) return null;
-      const teile = ['Projektkompetenz, Stand ' + datum + (nv.note === null ? '' : ': Note ' + komma(nv.note))];
+      const teile = ['Projektkompetenz, ' + zeitraumName(zr) + ', Stand ' + datum + (nv.note === null ? '' : ': Note ' + komma(nv.note))];
       for (const k of st.kriterien) {
         const w = eintraege(s.id, zr).filter((e) => e.k === k.id && e.w).map((e) => ZEIG(e.w));
-        if (w.length) teile.push(k.name + ': ' + w.join(' ') + ' (Ø ' + komma(nv.je[k.id].m) + ')');
+        if (w.length) teile.push(k.name + ': ' + w.join(' ') + ' (Ø ' + komma(nv.je[k.id].m) + (nv.je[k.id].tage > 1 ? ' aus ' + nv.je[k.id].tage + ' Tagen' : '') + ')');
       }
       const bem = eintraege(s.id, zr).filter((e) => e.text).map((e) => new Date(e.zeit).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + e.text);
       if (bem.length) teile.push('Bemerkungen: ' + bem.join('; '));
@@ -1450,6 +1469,7 @@
   }
   $('exportKnopf').addEventListener('click', () => {
     if (!kd()) { (IN_MOODLE ? mkOeffnen : importOeffnen)(); return; }
+    for (const o of $('zeitraum').options) if (['hj', 'hjv', 'sj'].includes(o.value)) o.textContent = zeitraumName(o.value);
     zeichneExport(); $('exportDlg').showModal(); if (IN_MOODLE) mdVorbereiten();
   });
   $('zeitraum').addEventListener('change', zeichneExport);
