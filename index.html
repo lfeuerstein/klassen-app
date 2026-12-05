@@ -17,6 +17,9 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<!-- Streifen oben über die ganze Breite (Stand .48, Analyse 05.12.2026 Vorschlag 1, Ja des Lehrers 21:37): rot = Eingaben noch nicht in Moodle (antippen = anmelden bzw.
+     noch einmal versuchen), blau = neue Fassung in Moodle (antippen = laden) -->
+<div id="streifen" class="streifen" hidden><button type="button" id="streifenOffen" hidden></button><button type="button" id="streifenFassung" hidden></button></div>
 <div id="banner" class="banner" hidden></div>
 <header class="werkzeug">
   <b class="app-name">Klassen-App</b>
@@ -84,7 +87,7 @@
   <span id="heuteZahl"></span>
   <span class="legende"><span class="lp da">●</span> anwesend · <span class="lp spaet">●</span> zeitweise weg ·<span class="lp weg">●</span> fehlt · <span class="lh">✓</span> heute bewertet</span>
   <span id="sicherungHinweis"></span>
-  <span class="rechts"><span id="fotoStand" class="warn"></span><span id="speicherOrt">Daten liegen nur auf diesem Gerät</span><span id="stand" class="leise"></span><a id="neueFassung" href="" hidden>Neue Fassung – jetzt laden</a></span>
+  <span class="rechts"><span id="fotoStand" class="warn"></span><span id="speicherOrt">Daten liegen nur auf diesem Gerät</span><span id="stand" class="leise"></span></span>
 </footer>
 
 <!-- Mehr … -->
@@ -101,6 +104,7 @@
     <label class="schalter"><input type="checkbox" id="nurVorname"> Auf den Karten nur den Vornamen zeigen (doppelte Vornamen rot)</label>
     <label class="schalter nur-moodle"><input type="checkbox" id="offlineAn"> Auf diesem Gerät auch ohne Internet nutzen (Daten und Fotos bleiben hier gespeichert; Ausschalten löscht sie hier)</label>
     <div id="offlineInfo" class="leise nur-moodle" hidden></div>
+    <button data-aktion="zurueckholen" class="nur-moodle">Stand von gestern zurückholen …</button>
     <button data-aktion="sichern" class="nicht-moodle">Sicherung speichern (alle Klassen, Fotos und Bewertungen)</button>
     <button data-aktion="laden" class="nicht-moodle">Sicherung laden …</button>
     <button data-aktion="beispiel">Beispielklasse mit erfundenen Namen anlegen</button>
@@ -108,8 +112,9 @@
       „klassen-app“ – nur du siehst sie. iPad und Notebook zeigen dasselbe. Auf dem iPad: diese Seite in Safari öffnen, Teilen › „Zum Home-Bildschirm“;
       beim ersten Start dort einmal bei Moodle anmelden.<br><b>Ohne Internet:</b> die App vom Home-Bildschirm starten, hier den Schalter „auch ohne Internet nutzen“
       einschalten und warten, bis unten „offline bereit ✓“ steht. Danach immer über dasselbe Symbol starten (der Weg über den Moodle-Kurs geht nur mit Internet).
-      Eingaben bleiben auf dem Gerät, bis sie in Moodle sind; Änderungen von iPad und Notebook werden zusammengeführt. Das Symbol nicht löschen, solange unten
-      „noch nicht in Moodle“ steht.</div>
+      Eingaben bleiben auf dem Gerät, bis sie in Moodle sind; Änderungen von iPad und Notebook werden zusammengeführt. Das Symbol nicht löschen, solange oben der rote
+      Streifen „Noch nicht in Moodle“ steht.<br><b>Sicherung:</b> Jeden Tag legt die App beim ersten Speichern eine Kopie des bisherigen Stands in „klassen-app › sicherung“
+      (die letzten 14). Zurückholen: „Stand von gestern zurückholen …“.</div>
     <div class="anleitung nicht-moodle"><b>Als App auf dem iPad ablegen:</b>
       <ol><li>Diese Seite in Safari öffnen.</li><li>Auf „Teilen“ tippen (Kästchen mit Pfeil nach oben).</li><li>„Zum Home-Bildschirm“ wählen, dann „Hinzufügen“.</li></ol>
       <div class="leise" style="margin-top:6px">Danach immer über das Symbol auf dem Home-Bildschirm starten. Löschst du das Symbol, sind auch die Daten weg – vorher eine Sicherung speichern.</div>
@@ -332,6 +337,25 @@
     </details>
   </div>
   <div class="df"><button data-zu class="haupt">Schließen</button></div>
+</dialog>
+
+<!-- Stand .48: Fenster beim Öffnen, wenn seit mehr als einer Stunde etwas nicht in Moodle ist -->
+<dialog id="offenDlg">
+  <div class="dk"><h3>Noch nicht in Moodle</h3></div>
+  <div class="di"><p id="offenDlgText" style="margin:0"></p></div>
+  <div class="df"><button data-zu>Später</button><button id="offenDlgLos" class="haupt">Jetzt anmelden</button></div>
+</dialog>
+
+<!-- Stand .48: tägliche Sicherungskopien in Moodle zurückholen -->
+<dialog id="zurueckDlg">
+  <div class="dk"><h3>Stand von gestern zurückholen</h3></div>
+  <div class="di">
+    <p class="leise" style="margin:0 0 8px">Jeden Tag legt die App beim ersten Speichern eine Kopie des bisherigen Stands in deine „Meine Dateien“ › klassen-app › sicherung
+      (die letzten 14). Fotos bleiben, wie sie sind.</p>
+    <div id="zurueckListe" class="zurueck-liste"></div>
+    <div id="zurueckInfo" class="leise" style="margin-top:8px"></div>
+  </div>
+  <div class="df"><button data-zu>Schließen</button></div>
 </dialog>
 
 <input type="file" id="sicherungDatei" accept=".json,application/json" class="versteckt">

@@ -3,6 +3,7 @@
 Sitzplan je Klasse und Schnellbewertung der Projektkompetenz im Unterricht, gedacht für das iPad.
 
 - Gesicht antippen, je Kriterium ++ bis −− geben, Bemerkungen notieren; alles wird mit Datum und Uhrzeit protokolliert.
+  Bemerkungen gehen nur mit dem Häkchen „für den Schüler sichtbar“ in die Rückmeldung an den Schüler.
 - Sitzplan per Ziehen anlegen, Fotos mit der Kamera aufnehmen und zuschneiden.
 - Teilnehmerliste als CSV aus Moodle einlesen, Ergebnis als CSV für „Bewertungen → Import“ in Moodle ausgeben.
 

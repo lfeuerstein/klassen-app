@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-05.47';
+  const STAND = '2026-12-06.48';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -318,8 +318,9 @@
     }
     return { note: gew ? summe / gew : null, je };
   };
-  // Linearer Schlüssel des Lehrers (09.11.2026): Note 1,0 = 100 Punkte … Note 6,0 = 0 Punkte
-  const punkte = (note) => Math.round((6 - note) / 5 * 100);
+  // Linearer Schlüssel des Lehrers (09.11.2026): Note 1,0 = 100 Punkte … Note 6,0 = 0 Punkte. Seit Stand .48 aus der Note, wie sie im Feedback steht (auf Zehntel
+  // gerundet wie komma(), KRITIK T-S2 vom 05.12.2026): vorher bekam „Note 2,3“ aus 2,349 nur 73 statt 74 Punkte, Moodle zeigte dann eine andere Note als das Feedback.
+  const punkte = (note) => Math.round((6 - Math.round(note * 10 + 1e-9) / 10) / 5 * 100);
   const sauber = (t) => String(t).normalize('NFKC').replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').toLowerCase();
 
   // Freie Plätze der Reihe nach füllen; wer keinen Platz findet, bleibt in der Ablage. Gilt für den Raum, der gerade zu sehen ist,
@@ -750,7 +751,8 @@
       for (const x of ['++', '+', 'o', '-', '--']) {
         const bt = document.createElement('button'); bt.className = 'wert'; bt.dataset.w = x; bt.textContent = ZEIG(x); bt.title = k.name + ': ' + ZEIG(x);
         // Steht etwas im Bemerkungsfeld, gehört es zu diesem Tipp (Wunsch 27.11.2026)
-        bt.addEventListener('click', () => { const b = seite.querySelector('input.bemerkung'), v = b ? b.value.trim() : ''; eintragen(v ? { k: k.id, w: x, text: v } : { k: k.id, w: x }); });
+        bt.addEventListener('click', () => { const b = seite.querySelector('input.bemerkung'), v = b ? b.value.trim() : '', h = seite.querySelector('input.fuer-schueler');
+          eintragen(v ? Object.assign({ k: k.id, w: x, text: v }, h && h.checked ? { sichtbar: true } : {}) : { k: k.id, w: x }); });
         w.append(bt);
       }
       z.append(t, w);
@@ -762,6 +764,7 @@
           zt.textContent = new Date(e.zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
           const m = document.createElement('span'); m.className = 'marke'; m.style.background = WFARBE[e.w]; m.textContent = ZEIG(e.w);
           const tx = document.createElement('span'); tx.className = 'k-text'; tx.textContent = e.text || '';
+          if (e.text && e.sichtbar) { const a = document.createElement('span'); a.className = 'fs-marke'; a.textContent = '👁'; a.title = 'Diese Bemerkung sieht der Schüler in der Rückmeldung'; tx.append(' ', a); }
           const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Eintrag löschen';
           x.addEventListener('click', () => {
             if (!confirm('Eintrag löschen?\n' + ZEIG(e.w) + ' ' + k.name + ' vom ' + zt.textContent + (e.text ? '\n„' + e.text + '“' : ''))) return;
@@ -777,10 +780,14 @@
     const zb = document.createElement('div'); zb.className = 'zeile';
     zb.innerHTML = '<input type="text" class="bemerkung" placeholder="Bemerkung – kommt an den nächsten Tipp oder mit „Notieren“ allein" enterkeyhint="done"><button>Notieren</button>';
     const inp = zb.querySelector('input');
-    const notiere = () => { const v = inp.value.trim(); if (v) eintragen({ text: v }); };
+    // Bemerkungen kommen nur mit Häkchen in die Rückmeldung, die der Schüler in Moodle liest (Stand .48; Analyse 05.12.2026 Vorschlag 3, Lehrer 21:37: „Entschieden: nur mit
+    // Häkchen“ – passt zu „Auffälliges nur dem Lehrer“). Ohne Häkchen bleibt die Bemerkung in der App. Das Häkchen gilt nur für die nächste Bemerkung (danach wieder leer).
+    const fsL = document.createElement('label'); fsL.className = 'schalter fuer-schueler'; fsL.title = 'Angehakt: Die Bemerkung steht in der Rückmeldung, die der Schüler in Moodle liest. Sonst bleibt sie nur in der App.';
+    fsL.innerHTML = '<input type="checkbox" class="fuer-schueler"> 👁 für den Schüler sichtbar';
+    const notiere = () => { const v = inp.value.trim(); if (v) eintragen(Object.assign({ text: v }, fsL.querySelector('input').checked ? { sichtbar: true } : {})); };
     zb.querySelector('button').addEventListener('click', notiere);
     inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') notiere(); });
-    seite.append(zb);
+    seite.append(zb, fsL);
     // Anwesenheit und Foto stehen nicht mehr in „Bewerten“ (Stand .42, Wunsch 02.12.2026 ~23:03: „… die Funktion Foto aufnehmen in den Sitzplan, in den Tab vom Sitzplan
     // verschieben … und heute anwesend, zeitweise abwesend und abwesend gibt es bei Bewerten, da sollte es nur im Tab. Anwesenheit erscheinen.“)
     const z2 = document.createElement('div'); z2.className = 'zeile';
@@ -799,7 +806,15 @@
       const inh = document.createElement('span');
       if (e.w) { const m = document.createElement('span'); m.className = 'marke'; m.style.background = WFARBE[e.w]; m.textContent = ZEIG(e.w); inh.append(m, ' ' + ((st.kriterien.find((k) => k.id === e.k) || {}).name || '(Kriterium entfernt)') + (e.text ? ' – ' + e.text : '')); }
       else inh.textContent = (e.abw ? '⦸ ' : '✎ ') + e.text;
-      d.append(zeit, inh); pr.append(d);
+      d.append(zeit, inh);
+      if (e.text) { // nachträglich umstellen, falls das Häkchen vergessen wurde (oder zu viel war)
+        const t = document.createElement('button'); t.type = 'button'; t.className = 'fs-knopf' + (e.sichtbar ? ' an' : '');
+        t.textContent = e.sichtbar ? '👁 sichtbar' : 'nur für dich';
+        t.title = e.sichtbar ? 'Der Schüler sieht diese Bemerkung in der Rückmeldung. Antippen: nur für dich.' : 'Nur in der App. Antippen: für den Schüler sichtbar (kommt in die Rückmeldung in Moodle).';
+        t.addEventListener('click', () => { if (e.sichtbar) delete e.sichtbar; else e.sichtbar = true; zeichne(); });
+        d.append(t);
+      }
+      pr.append(d);
     }
     seite.append(pr);
   }
@@ -1158,7 +1173,7 @@
     const a = e.target.closest('[data-aktion]'); if (!a) return;
     const offen = a.closest('dialog'); if (offen) offen.close();
     ({ import: importOeffnen, fotos: fotosOeffnen, klassen: klassenOeffnen, kriterien: kriterienOeffnen, sichern: sicherungSpeichern,
-       laden: () => $('sicherungDatei').click(), beispiel: beispielAnlegen, moodleKlasse: mkOeffnen, shkKlasse: shkOeffnen, kopfAlle: kopfAlleEinpassen })[a.dataset.aktion]();
+       laden: () => $('sicherungDatei').click(), beispiel: beispielAnlegen, moodleKlasse: mkOeffnen, shkKlasse: shkOeffnen, kopfAlle: kopfAlleEinpassen, zurueckholen: zurueckOeffnen })[a.dataset.aktion]();
   });
   $('menueKnopf').addEventListener('click', () => { $('nurVorname').checked = !!st.nurVorname; $('menueDlg').showModal(); });
   $('nurVorname').addEventListener('change', (e) => { if (e.target.checked) st.nurVorname = true; else delete st.nurVorname; zeichne(); });
@@ -1439,25 +1454,28 @@
   }
 
   // ---------- Export nach Moodle ----------
+  const sichtbar = (e) => !!(e.text && e.sichtbar); // Bemerkung mit Häkchen „für den Schüler sichtbar“ (Stand .48) – nur sie kommt in die Rückmeldung
   const exportZeilen = () => {
     const zr = $('zeitraum').value, datum = new Date().toLocaleDateString('de-DE');
     return schueler().map((s) => {
-      const nv = noteVon(s.id, zr); if (nv.note === null && !eintraege(s.id, zr).some((e) => e.text)) return null;
+      const nv = noteVon(s.id, zr); if (nv.note === null && !eintraege(s.id, zr).some(sichtbar)) return null;
       const teile = ['Projektkompetenz, ' + zeitraumName(zr) + ', Stand ' + datum + (nv.note === null ? '' : ': Note ' + komma(nv.note))];
       for (const k of st.kriterien) {
         const w = eintraege(s.id, zr).filter((e) => e.k === k.id && e.w).map((e) => ZEIG(e.w));
         if (w.length) teile.push(k.name + ': ' + w.join(' ') + ' (Ø ' + komma(nv.je[k.id].m) + (nv.je[k.id].tage > 1 ? ' aus ' + nv.je[k.id].tage + ' Tagen' : '') + ')');
       }
-      const bem = eintraege(s.id, zr).filter((e) => e.text).map((e) => new Date(e.zeit).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + e.text);
+      const bem = eintraege(s.id, zr).filter(sichtbar).map((e) => new Date(e.zeit).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + e.text);
       if (bem.length) teile.push('Bemerkungen: ' + bem.join('; '));
       return { s, note: nv.note, punkte: nv.note === null ? '' : punkte(nv.note), feedback: teile.join('\n') };
     }).filter(Boolean).sort((a, b) => a.s.name.localeCompare(b.s.name, 'de'));
   };
   function zeichneExport() {
     const t = $('exportTabelle'), z = exportZeilen();
-    const ohne = z.filter((r) => !r.s.mail).length;
-    $('exportWarnung').innerHTML = ohne ? '<div class="meldung warn">Bei ' + ohne + ' Schülern fehlt die E-Mail-Adresse. Sie fehlen in der Datei für Moodle (ergänzen unter Mehr … › Klassen und Schüler).</div>' : '';
-    t.innerHTML = '<tr><th>Name</th><th>E-Mail-Adresse</th><th>Note</th><th>Punkte in Moodle*</th><th>Feedback (sieht der Schüler)</th></tr>';
+    const ohne = z.filter((r) => !r.s.mail).length, zr = $('zeitraum').value;
+    const nurApp = schueler().reduce((n, s) => n + eintraege(s.id, zr).filter((e) => e.text && !e.sichtbar).length, 0);
+    $('exportWarnung').innerHTML = (ohne ? '<div class="meldung warn">Bei ' + ohne + ' Schülern fehlt die E-Mail-Adresse. Sie fehlen in der Datei für Moodle (ergänzen unter Mehr … › Klassen und Schüler).</div>' : '')
+      + (nurApp ? '<div class="meldung">' + nurApp + (nurApp === 1 ? ' Bemerkung bleibt' : ' Bemerkungen bleiben') + ' nur in der App (ohne Häkchen „für den Schüler sichtbar“). Die Spalte „Rückmeldung“ zeigt genau den Text, den der Schüler liest.</div>' : '');
+    t.innerHTML = '<tr><th>Name</th><th>E-Mail-Adresse</th><th>Note</th><th>Punkte in Moodle*</th><th>Rückmeldung – genau so liest es der Schüler</th></tr>';
     if (!z.length) t.insertAdjacentHTML('beforeend', '<tr><td colspan="5" class="leise">Im gewählten Zeitraum gibt es noch keine Bewertungen.</td></tr>');
     for (const r of z) {
       const tr = document.createElement('tr');
@@ -1897,7 +1915,8 @@
   // Bewertungsaspekt. Auf dem Gerät bleibt nur, was noch nicht gesendet ist. Die Wege sind am 27.11.2026 erprobt (03-Moodle.md).
   const MO = { sk: '', ctx: '', repo: '4', rev: 0, zuletzt: null, bereit: false, laeuft: false, nochmal: false, timer: null, fotoAuftraege: new Map(), origAuftraege: new Map(), kurse: null,
     fotoOffen: new Map(), origOffen: new Map(), fotoVer: new Map(), origVer: new Map(), fotoHolt: false, fotoNochmal: false, fotoTimer: null, // …Offen: noch zu holen, …Ver: vorhandene Version
-    konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', verbunden: '', gepuffert: false, listeFehlt: true, vollstaendig: false, geraetFehlt: new Map() };
+    konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', verbunden: '', gepuffert: false, listeFehlt: true, vollstaendig: false, geraetFehlt: new Map(),
+    offenSeit: 0, neueFassung: '', fassungUm: 0, fensterUm: 0, geoeffnetUm: 0 }; // seit Stand .48: roter Streifen, neue Fassung, Fenster beim Öffnen
   const ORDNER = '/klassen-app/', FOTO_ORDNER = '/klassen-app/fotos/', ORIG_ORDNER = '/klassen-app/fotos/original/';
   MO.ajax = async (methodname, args, nochmal = true) => {
     try { return await MO.ajax1(methodname, args); } catch (e) {
@@ -1987,6 +2006,7 @@
     if (k.dataset.art !== art) k.dataset.art = art;
     if (k.title !== titel) k.title = titel;
     if ($('moodleKnopfText').textContent !== text) $('moodleKnopfText').textContent = text;
+    streifenZeigen();
   }
   const knopfSagen = (t, ms) => { knopfText = t; clearTimeout(knopfTimer); if (ms) knopfTimer = setTimeout(() => { knopfText = ''; verbindungZeigen(); }, ms); verbindungZeigen(); };
   async function verbinden() {
@@ -2194,7 +2214,8 @@
   // ungesendet dort und wäre beim nächsten Start wieder aufgetaucht. MO.gepuffert = auf dem Gerät liegt etwas Ungesendetes → sobald nichts mehr offen ist, wird es gelöscht.
   function puffern() {
     MO.gepuffert = moodleOffen();
-    const p = moodleOffen() ? DB.schreibAlle('kv', [['ausstehend', st], ['ausstehendInfo', { rev: MO.rev, basis: MO.basis, konto: MO.konto }]])
+    if (!MO.gepuffert) MO.offenSeit = 0; else if (!MO.offenSeit) MO.offenSeit = Date.now(); // seit wann etwas nicht in Moodle ist (roter Streifen, Stand .48)
+    const p = moodleOffen() ? DB.schreibAlle('kv', [['ausstehend', st], ['ausstehendInfo', { rev: MO.rev, basis: MO.basis, konto: MO.konto, seit: MO.offenSeit }]])
       : DB.loeschAlle('kv', ['ausstehend', 'ausstehendInfo']);
     return p.catch((e) => banner('Auf diesem Gerät lässt sich nichts zwischenspeichern (' + ((e && e.message) || e) + '). Bitte die App offen lassen, bis unten „gespeichert“ steht.'));
   }
@@ -2251,11 +2272,18 @@
         if (!moodleOffen()) { await kopieMerken(); if (MO.gepuffert) await puffern(); break; } // nichts zu senden
         const rev = Math.max(Date.now(), (fern ? fern.rev : 0) + 1), jetzt = JSON.stringify(st), version = JSON.parse(jetzt).fotoV || {};
         const auftraege = [{ pfad: ORDNER, name: 'daten.json', blob: new Blob(['{"app":"klassen-app","stand":' + JSON.stringify(STAND) + ',"rev":' + rev + ',"zustand":' + jetzt + '}'], { type: 'application/json' }) }];
+        // Tägliche Sicherungskopie (Stand .48): Stammt der Stand in Moodle von einem früheren Tag, ist dies das erste Speichern heute → dieser Stand kommt vorher unverändert
+        // nach „sicherung/“ (im selben Speichervorgang wie daten.json: beides oder nichts).
+        const sicherung = fern && fern.rev && tagKey(new Date(fern.rev)) !== tagKey() ? await sicherungsAuftraege(fern) : [];
         const alsBlob = async (url) => (url ? (await fetch(url)).blob() : null);
         const fotosJetzt = new Map(MO.fotoAuftraege), origJetzt = new Map(MO.origAuftraege), groesse = new Map();
         for (const [id, url] of fotosJetzt) { const blob = await alsBlob(url); groesse.set(id, blob ? blob.size : 0); auftraege.push({ pfad: FOTO_ORDNER, name: id + '.jpg', blob }); }
         for (const [id, url] of origJetzt) { const blob = await alsBlob(url); groesse.set('o:' + id, blob ? blob.size : 0); auftraege.push({ pfad: ORIG_ORDNER, name: id + '.jpg', blob }); }
-        await MO.schreibe(auftraege);
+        try { await MO.schreibe(auftraege.concat(sicherung)); }
+        catch (x) { // die Kopie darf das Speichern nie verhindern (z. B. wenn „Meine Dateien“ voll ist) → dann ohne Kopie
+          if (!sicherung.length || /^(anmelden|konto)$/.test(x && x.message)) throw x;
+          await MO.schreibe(auftraege);
+        }
         MO.rev = rev; MO.basis = MO.zuletzt = jetzt; gesendet = true;
         const ver = (schluessel) => (version[schluessel] || 0) + ':' + groesse.get(schluessel);
         for (const [id, url] of fotosJetzt) { // das Bild bleibt im Arbeitsspeicher und – bei Offline-Betrieb – auf dem Gerät
@@ -2278,6 +2306,7 @@
         try { await moodleFotosLaden(); } catch (e) { $('fotoStand').textContent = '⚠ Fotoliste noch nicht geladen'; MO.timer = setTimeout(moodleSpeichern, 30000); }
       }
       if (moodleOffen() && !MO.timer) MO.timer = setTimeout(moodleSpeichern, 2500); // währenddessen kam noch etwas dazu
+      fassungPruefen(); // höchstens einmal je Stunde
     } catch (e) {
       MO.fehler = e && (e.message === 'anmelden' || e.message === 'konto') ? e.message : await moodleLage();
       if (MO.fehler === 'da') MO.fehler = 'stoerung';
@@ -2286,15 +2315,162 @@
       else if (MO.kopieUm) speicherStand((MO.fehler === 'offline' ? '' : '⚠ ') + 'Stand vom ' + zeitText(MO.kopieUm) + ' auf diesem Gerät (' + grund_ + ').', anm);
       else speicherStand('⚠ Nicht mit Moodle abgeglichen (' + grund_ + ').', anm);
       if (moodleOffen() || !MO.rev || MO.fehler === 'offline' || MO.fehler === 'stoerung') { clearTimeout(MO.timer); MO.timer = setTimeout(moodleSpeichern, 30000); }
+      offenFensterPruefen();
     } finally { MO.laeuft = false; offlineZeigen(); }
   }
+  // ---------- Roter Streifen oben, neue Fassung, Fenster beim Öffnen (Stand .48) ----------
+  // Analyse 05.12.2026, Vorschlag 1 (Ja des Lehrers 21:37): „Ein roter Streifen oben über die ganze Breite: „Noch nicht in Moodle: 12 Eingaben seit Mittwoch 14:20 – hier
+  // antippen zum Anmelden“. Ist seit mehr als einer Stunde etwas ungesendet, erscheint beim Öffnen der App ein Fenster. In denselben Streifen kommt auch „Neue Fassung –
+  // jetzt laden“, damit das iPad nicht mehr hinter Moodle zurückbleibt.“ Die App hält die Anmeldung weiter nicht künstlich wach (gewollt: ein liegen gelassenes iPad meldet sich ab).
+  // Gezählt wird gegen den letzten gemeinsamen Stand mit Moodle (MO.basis): Bewertungen und Bemerkungen je Eintrag, Anwesenheit je Schüler und Tag, alles andere einer Klasse
+  // (Schüler, Sitzplan, Räume …) als eine Eingabe, Kriterien und Einstellungen als eine. „seit“ = MO.offenSeit, sonst der früheste Zeitpunkt der offenen Einträge.
+  let zahlMerk = { basis: undefined, json: '', erg: { n: 0, seit: 0 } };
+  function offeneZahl() {
+    const json = JSON.stringify(st);
+    if (zahlMerk.basis === MO.basis && zahlMerk.json === json) return zahlMerk.erg;
+    let b = {}; try { b = MO.basis ? JSON.parse(MO.basis) : {}; } catch (e) { b = {}; }
+    const gl = KlassenAbgleich.gleich, ohne = (o, weg) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !weg.includes(k)));
+    const nachZeit = (l) => new Map((l || []).map((e) => [e.zeit + '|' + (e.k === undefined ? '' : e.k), e]));
+    let n = 0, seit = 0; const frueh = (t) => { if (typeof t === 'number' && t > 0 && (!seit || t < seit)) seit = t; };
+    const hk = st.klassen || {}, bk = b.klassen || {};
+    for (const id of new Set([...Object.keys(hk), ...Object.keys(bk)])) {
+      const h = hk[id] || {}, d = bk[id] || {}, hp = h.protokoll || {}, dp = d.protokoll || {}, ha = h.anwesenheit || {}, da = d.anwesenheit || {};
+      for (const sid of new Set([...Object.keys(hp), ...Object.keys(dp)])) {
+        const hm = nachZeit(hp[sid]), dm = nachZeit(dp[sid]);
+        for (const k of new Set([...hm.keys(), ...dm.keys()])) if (!gl(hm.get(k), dm.get(k))) { n++; if (hm.get(k)) frueh(hm.get(k).zeit); }
+      }
+      for (const tk of new Set([...Object.keys(ha), ...Object.keys(da)])) {
+        const ht = ha[tk] || {}, dt = da[tk] || {};
+        for (const sid of new Set([...Object.keys(ht), ...Object.keys(dt)])) if (!gl(ht[sid], dt[sid])) { n++; if (ht[sid]) frueh(ht[sid].um); }
+      }
+      if (!gl(ohne(h, ['protokoll', 'anwesenheit']), ohne(d, ['protokoll', 'anwesenheit']))) n++;
+    }
+    if (!gl(ohne(st, ['klassen', 'klasse', 'letzteSicherung']), ohne(b, ['klassen', 'klasse', 'letzteSicherung']))) n++;
+    zahlMerk = { basis: MO.basis, json, erg: { n, seit } };
+    return zahlMerk.erg;
+  }
+  const WOCHENTAG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  const seitText = (t) => { const d = new Date(t), tk = tagKey(d);
+    return (tk === tagKey() ? '' : tk === tagKey(new Date(Date.now() - 864e5)) ? 'gestern ' : Date.now() - t < 6 * 864e5 ? WOCHENTAG[d.getDay()] + ' '
+      : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ') + uhrzeit(d); };
+  const offenGrund = () => (MO.fehler === 'anmelden' ? 'die Moodle-Anmeldung ist abgelaufen' : MO.fehler === 'konto' ? 'in Moodle ist ein anderes Konto angemeldet'
+    : MO.fehler === 'offline' ? 'keine Verbindung zum Internet' : 'Moodle antwortet gerade nicht');
+  // Was liegt nur auf diesem Gerät? null = nichts zu melden (alles gesendet, oder es wird gerade normal gespeichert – dann gibt es keinen Fehler)
+  function offenLage() {
+    if (!IN_MOODLE || !MO.bereit || !MO.fehler) return null;
+    const z = moodleOffen() ? offeneZahl() : { n: 0, seit: 0 }, f = MO.fotoAuftraege.size;
+    if (!z.n && !f) return null;
+    return { was: [z.n ? z.n + (z.n === 1 ? ' Eingabe' : ' Eingaben') : '', f ? f + (f === 1 ? ' Foto' : ' Fotos') : ''].filter(Boolean).join(' und '), eins: z.n + f === 1, seit: MO.offenSeit || z.seit };
+  }
+  // 🔴 Alle neuen Seitenteile nur mit Prüfung ansprechen: Käme aus dem Zwischenspeicher noch eine alte index.html zum neuen Programm, liefe die App sonst gar nicht an.
+  const beiDa = (id, art, f) => { const e = $(id); if (e) e.addEventListener(art, f); };
+  function streifenZeigen() {
+    if (!IN_MOODLE || !$('streifen') || !$('streifenOffen') || !$('streifenFassung')) return;
+    const o = $('streifenOffen'), f = $('streifenFassung'), l = offenLage();
+    const t = !l ? '' : '⚠ Noch nicht in Moodle: ' + l.was + (l.seit ? ' seit ' + seitText(l.seit) : '') + ' – ' + (MO.fehler === 'anmelden' ? 'hier antippen zum Anmelden'
+      : MO.fehler === 'konto' ? 'in Moodle ist ein anderes Konto angemeldet' : MO.fehler === 'offline' ? 'kein Internet (antippen: noch einmal versuchen)' : 'Moodle antwortet nicht (antippen: noch einmal versuchen)');
+    if (o.textContent !== t) o.textContent = t;
+    o.hidden = !t;
+    if (!f.disabled) { const ft = MO.neueFassung ? 'Neue Fassung – jetzt laden' : ''; if (f.textContent !== ft) f.textContent = ft; f.hidden = !ft; }
+    $('streifen').hidden = o.hidden && f.hidden;
+  }
+  beiDa('streifenOffen', 'click', () => verbinden());
+  // Ist seit mehr als einer Stunde etwas nicht in Moodle, kommt beim Öffnen der App (Start oder zurück in den Vordergrund) ein Fenster – höchstens einmal je Stunde
+  function offenFensterPruefen() {
+    const l = offenLage();
+    if (!l || !l.seit || !$('offenDlg') || Date.now() - l.seit < 3600e3 || Date.now() - MO.geoeffnetUm > 60000 || Date.now() - MO.fensterUm < 3600e3 || document.querySelector('dialog[open]')) return;
+    MO.fensterUm = Date.now();
+    $('offenDlgText').textContent = 'Seit ' + seitText(l.seit) + (l.eins ? ' ist ' : ' sind ') + l.was + ' nur auf diesem Gerät gespeichert, noch nicht in Moodle. Grund: ' + offenGrund() + '. '
+      + (MO.fehler === 'anmelden' ? 'Bitte jetzt anmelden – danach sendet die App alles von selbst.' : MO.fehler === 'konto' ? 'Bitte in Moodle mit deinem eigenen Konto anmelden.'
+        : 'Die App sendet alles, sobald Moodle wieder erreichbar ist.');
+    $('offenDlgLos').textContent = MO.fehler === 'anmelden' ? 'Jetzt anmelden' : 'Noch einmal versuchen';
+    $('offenDlg').showModal();
+  }
+  beiDa('offenDlgLos', 'click', () => { $('offenDlg').close(); verbinden(); });
+  // Neue Fassung in Moodle? Das „sw.js“ im Ordner der App trägt den Stand und geht am Programmspeicher auf dem Gerät vorbei (sw-moodle.js: nicht in DATEIEN) → es kommt
+  // immer die Datei, die gerade in Moodle liegt. Höchstens einmal je Stunde; klappt es nicht, nach 5 Minuten noch einmal.
+  async function fassungPruefen() {
+    if (!IN_MOODLE || !SW_ORDNER || MO.neueFassung || Date.now() - MO.fassungUm < 3600e3) return;
+    MO.fassungUm = Date.now();
+    try {
+      const t = await mitFrist(15000, async (signal) => { const r = await fetch(SW_ORDNER + 'sw.js?pruefen=' + Date.now(), { credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal }); return r.ok ? r.text() : ''; });
+      const neu = (t.match(/const STAND = '([^']+)'/) || [])[1];
+      if (neu && neu !== STAND) { MO.neueFassung = neu; streifenZeigen(); }
+    } catch (e) { MO.fassungUm = Date.now() - 3300e3; }
+  }
+  beiDa('streifenFassung', 'click', async () => {
+    const f = $('streifenFassung'); if (f.disabled) return; f.disabled = true; f.textContent = 'Neue Fassung wird geladen …';
+    try {
+      await puffern(); // Ungesendetes bleibt auf dem Gerät und geht nach dem Neuladen weiter nach Moodle
+      if (offlineAn() && 'serviceWorker' in navigator && SW_ORDNER) { // erst das Programm auf dem Gerät erneuern, sonst käme beim Neuladen wieder das alte
+        const r = await navigator.serviceWorker.getRegistration(SW_ORDNER);
+        if (r) {
+          await r.update().catch(() => {});
+          const neu = r.installing || r.waiting;
+          if (neu) await mitFrist(60000, (signal) => new Promise((ok) => { const p = () => { if (neu.state === 'activated' || neu.state === 'redundant') ok(); }; neu.addEventListener('statechange', p); signal.addEventListener('abort', ok); p(); }));
+        }
+      }
+    } catch (e) { /* trotzdem neu laden */ }
+    location.reload();
+  });
+
+  // ---------- Tägliche Sicherungskopie und „Stand von gestern zurückholen“ (Stand .48) ----------
+  // Analyse 05.12.2026, Vorschlag 2 (Ja des Lehrers 21:37): „Beim ersten Speichern eines Tages legt die App eine Kopie im Ordner „sicherung“ daneben und behält die letzten
+  // 14 Tage. Dazu ein Menüpunkt „Stand von gestern zurückholen“. Die Kopien sind klein (nur Text, die Fotos bleiben, wo sie sind).“
+  // Name = Tag des gesicherten Stands: daten-JJJJ-MM-TT.json = so stand es am Ende dieses Tages in Moodle. Es bleiben die 14 jüngsten Kopien (nach den Ferien sind also nicht
+  // alle auf einmal weg). Vor dem Zurückholen kommt der jetzige Stand als eigene Kopie dazu (…-HHMM-vor-zurueckholen.json) – so lässt sich auch das zurücknehmen.
+  const SICH_ORDNER = '/klassen-app/sicherung/', SICH_ANZAHL = 14, SICH_NAME = /^daten-(\d{4})-(\d{2})-(\d{2})(-(\d{2})(\d{2})-vor-zurueckholen)?\.json$/;
+  async function sicherungsAuftraege(fern) {
+    const name = 'daten-' + tagKey(new Date(fern.rev)) + '.json';
+    const a = [{ pfad: SICH_ORDNER, name, blob: new Blob([JSON.stringify(fern)], { type: 'application/json' }) }];
+    try { // die ältesten Kopien löschen; klappt das Nachsehen nicht, wird beim nächsten Mal aufgeräumt
+      const alt = (await MO.liste(SICH_ORDNER)).map((x) => x.name).filter((n) => SICH_NAME.test(n) && n !== name).sort().reverse().slice(SICH_ANZAHL - 1);
+      for (const n of alt) a.push({ pfad: SICH_ORDNER, name: n, blob: null });
+    } catch (e) { /* ohne Aufräumen */ }
+    return a;
+  }
+  const sichText = (n) => {
+    const m = SICH_NAME.exec(n); if (!m) return n;
+    const tk = m[1] + '-' + m[2] + '-' + m[3], wann = new Date(tk + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })
+      + (tk === tagKey() ? ' (heute)' : tk === tagKey(new Date(Date.now() - 864e5)) ? ' (gestern)' : '');
+    return m[4] ? wann + ', ' + m[5] + ':' + m[6] + ' Uhr – der Stand vor einem Zurückholen' : wann + ' – so stand es am Ende des Tages in Moodle';
+  };
+  async function zurueckOeffnen() {
+    const l = $('zurueckListe'); l.innerHTML = ''; $('zurueckInfo').textContent = 'Sicherungen werden geladen …'; $('zurueckDlg').showModal();
+    try {
+      const namen = (await MO.liste(SICH_ORDNER)).map((x) => x.name).filter((n) => SICH_NAME.test(n)).sort().reverse();
+      for (const n of namen) { const b = document.createElement('button'); b.type = 'button'; b.textContent = sichText(n); b.dataset.name = n; b.addEventListener('click', () => zurueckholen(n)); l.append(b); }
+      $('zurueckInfo').textContent = namen.length ? 'Einen Stand antippen – vor dem Zurückholen kommt noch eine Rückfrage.' : 'Noch keine Sicherung da. Die erste entsteht, wenn die App an einem neuen Tag zum ersten Mal speichert.';
+    } catch (e) { $('zurueckInfo').textContent = moodleFehler(e); }
+  }
+  async function zurueckholen(name) {
+    const info = $('zurueckInfo'); info.textContent = 'Wird geladen …'; MO.sperre++;
+    try {
+      const r = await mitFrist(20000, async (signal) => { const a = await fetch(MO.adresse(SICH_ORDNER, name) + '?t=' + Date.now(), { credentials: 'same-origin', cache: 'no-store', signal }); return { status: a.status, j: a.ok ? await a.json().catch(() => null) : null }; });
+      const j = r.j;
+      if (!j || j.app !== 'klassen-app' || !j.zustand || !j.zustand.klassen) throw new Error('Diese Sicherung ließ sich nicht lesen (' + r.status + ')');
+      const klassen = Object.values(j.zustand.klassen), tipps = klassen.reduce((n, k) => n + Object.values(k.protokoll || {}).reduce((m, l) => m + (l || []).length, 0), 0);
+      if (!confirm('Den Stand vom ' + zeitText(j.rev) + ' zurückholen?\n' + klassen.length + (klassen.length === 1 ? ' Klasse, ' : ' Klassen, ') + tipps + (tipps === 1 ? ' Eintrag' : ' Einträge') + ' beim Bewerten.'
+        + '\n\nAlles, was seitdem eingegeben wurde, steht danach nicht mehr in der App. Der jetzige Stand kommt vorher als eigene Sicherung dazu – so lässt sich auch das wieder zurücknehmen.')) { info.textContent = ''; return; }
+      for (let i = 0; i < 100 && MO.laeuft; i++) await new Promise((ok) => setTimeout(ok, 250)); // einen laufenden Abgleich zuerst fertig werden lassen
+      const jetzt = new Date();
+      await MO.schreibe([{ pfad: SICH_ORDNER, name: 'daten-' + tagKey(jetzt) + '-' + zwei(jetzt.getHours()) + zwei(jetzt.getMinutes()) + '-vor-zurueckholen.json',
+        blob: new Blob([JSON.stringify({ app: 'klassen-app', stand: STAND, rev: jetzt.getTime(), zustand: st })], { type: 'application/json' }) }]);
+      const offen = st.klasse;
+      st = Object.assign(grund(), j.zustand); if (offen && st.klassen[offen]) st.klasse = offen; if (!st.klassen[st.klasse]) st.klasse = klassenSortiert()[0] || null;
+      nachruesten(); gewaehlt = null; $('zurueckDlg').close();
+      zeichne(); // speichert den zurückgeholten Stand wie jede Änderung in Moodle; andere Geräte übernehmen ihn beim nächsten Abgleich
+      zeigeMeldung('Stand vom ' + zeitText(j.rev) + ' zurückgeholt. Er wird jetzt in Moodle gespeichert.');
+    } catch (e) { info.textContent = moodleFehler(e); } finally { MO.sperre--; }
+  }
+
   function moodleAnmeldeHinweis() {
     const b = $('banner'); b.hidden = false;
     b.textContent = Object.keys(st.klassen).length ? 'Die Moodle-Anmeldung ist abgelaufen. Du kannst weiterarbeiten; gesendet wird nach der Anmeldung. ' : 'Nicht bei Moodle angemeldet. ';
     const a = document.createElement('a'); a.href = anmeldeAdresse(); a.textContent = 'Jetzt anmelden'; b.append(a, ' – danach sollte die App wieder erscheinen, sonst bitte neu öffnen.');
   }
   async function moodleStart() {
-    document.body.classList.add('moodle'); speicherStand('Daten in Moodle · verbinde …');
+    document.body.classList.add('moodle'); MO.geoeffnetUm = Date.now(); speicherStand('Daten in Moodle · verbinde …');
     MO.zuletzt = JSON.stringify(st); let sofort = false;
     await offlineHerstellen();
     if (offlineAn()) { // Kopie auf dem Gerät: sofort da, auch ohne Internet
@@ -2310,6 +2486,7 @@
       if (lokal && lokal.klassen) {
         st = Object.assign(grund(), lokal); sofort = true; MO.gepuffert = true;
         MO.rev = info ? info.rev : 0; MO.basis = info ? info.basis : null; MO.zuletzt = MO.basis; if (info && info.konto) MO.konto = info.konto;
+        MO.offenSeit = (info && info.seit) || 0; // ältere Stände merkten sich das nicht → dann rechnet offeneZahl() es aus den Einträgen
       }
       for (const [k, v] of await DB.alle('fotos')) { if (k.startsWith('o:')) MO.origAuftraege.set(k.slice(2), v); else { fotos.set(k, v); MO.fotoAuftraege.set(k, v); } }
     } catch (e) { /* kein Zwischenspeicher */ }
@@ -2328,9 +2505,10 @@
     const wiederDa = () => { if (MO.timer || Date.now() - MO.geprueft > 10000) moodleSpeichern(); if (MO.fotoOffen.size || MO.origOffen.size) fotosHolen(); };
     window.addEventListener('online', wiederDa);
     window.addEventListener('offline', () => { if (MO.laeuft || MO.fehler) return; MO.fehler = 'offline'; speicherStand('Stand auf diesem Gerät (' + lageText.offline + ').'); if (!MO.timer) MO.timer = setTimeout(moodleSpeichern, 30000); });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wiederDa(); else if (moodleOffen()) moodleSpeichern(); });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { MO.geoeffnetUm = Date.now(); wiederDa(); } else if (moodleOffen()) moodleSpeichern(); });
     document.addEventListener('pointerup', () => { if (!MO.timer && Date.now() - MO.geprueft > 300000) moodleSpeichern(); }, { passive: true });
-    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { $('neueFassung').hidden = !offlineAn(); });
+    // Hat ein neueres Programm die Seite übernommen, läuft hier noch das alte → „Neue Fassung – jetzt laden“ im Streifen (bis Stand .47 ein Link unten rechts)
+    if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { MO.neueFassung = MO.neueFassung || 'neu'; streifenZeigen(); });
   }
 
   // Klasse aus einem Moodle-Kurs übernehmen (nur bewertbare Teilnehmer, wahlweise eine Gruppe)
@@ -2499,7 +2677,10 @@
     const d = kd(), kurs = Number($('mdKurs').value), item = Number($('mdAspekt').value), aspekt = $('mdAspekt').selectedOptions[0].textContent;
     const zeilen = exportZeilen().filter((r) => r.note !== null), mit = zeilen.filter((r) => r.s.mid), ohne = zeilen.length - mit.length;
     if (!mit.length) { alert('Es gibt noch keine Noten von Schülern, die aus Moodle übernommen wurden.'); return; }
-    if (!confirm(mit.length + (mit.length === 1 ? ' Note' : ' Noten') + ' mit Feedback in „' + aspekt + '“ eintragen?\nVorhandene Werte dieser Schüler in diesem Bewertungsaspekt werden ersetzt.' + (ohne ? '\n' + ohne + ' Schüler ohne Moodle-Konto werden übersprungen.' : ''))) return;
+    // Vor dem Senden genau den Text zeigen, den der Schüler liest (Stand .48, Vorschlag 3) – hier an einem Beispiel, alle stehen in der Tabelle darunter
+    const bsp = mit[0], bspText = bsp.feedback.length > 700 ? bsp.feedback.slice(0, 700) + ' …' : bsp.feedback;
+    if (!confirm(mit.length + (mit.length === 1 ? ' Note' : ' Noten') + ' mit Rückmeldung in „' + aspekt + '“ eintragen?\nVorhandene Werte dieser Schüler in diesem Bewertungsaspekt werden ersetzt.' + (ohne ? '\n' + ohne + ' Schüler ohne Moodle-Konto werden übersprungen.' : '')
+      + '\n\nSo liest es zum Beispiel ' + bsp.s.name + ' (' + bsp.punkte + ' Punkte):\n' + bspText + '\n\nDie Texte aller Schüler stehen in der Spalte „Rückmeldung“.')) return;
     $('mdInfo').textContent = 'Wird eingetragen …'; $('mdEintragen').disabled = true;
     try {
       if (!MO.sk) await MO.formular();
@@ -2531,7 +2712,9 @@
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   window.__klassenApp = { stand: STAND, zustand: () => st, fotoAnzahl: () => fotos.size, bildVerkleinern, moodle: IN_MOODLE, speichereJetzt: () => moodleSpeichern(),
-    abgleich: () => ({ rev: MO.rev, basis: !!MO.basis, offen: moodleOffen(), fehler: MO.fehler, offline: offlineAn(), vollstaendig: MO.vollstaendig, fotoFehlt: MO.fotoOffen.size, origFehlt: MO.origOffen.size, laeuft: MO.laeuft }), fehlzeitenUebernehmen, fehlzeiten: (klasse, id) => fehlzeiten(id, st.klassen[klasse]),
+    abgleich: () => ({ rev: MO.rev, basis: !!MO.basis, offen: moodleOffen(), fehler: MO.fehler, offline: offlineAn(), vollstaendig: MO.vollstaendig, fotoFehlt: MO.fotoOffen.size, origFehlt: MO.origOffen.size, laeuft: MO.laeuft,
+      eingaben: IN_MOODLE ? offeneZahl().n : 0, offenSeit: MO.offenSeit, neueFassung: MO.neueFassung }), fehlzeitenUebernehmen, fehlzeiten: (klasse, id) => fehlzeiten(id, st.klassen[klasse]),
+    fassungPruefen: () => { MO.fassungUm = 0; return fassungPruefen(); }, // für Prüfskripte: sonst höchstens einmal je Stunde
     zuschnitt: () => ({ zoom: foto.zoom, ox: foto.ox, oy: foto.oy, angefasst: !!foto.angefasst, format: CH / C, aus: AUS_B + '×' + AUS_H, bild: !!foto.img }) };
   start();
 })();
