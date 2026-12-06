@@ -202,11 +202,10 @@
       <label>Zeitraum <select id="zeitraum"><option value="hj">dieses Halbjahr</option><option value="hjv">voriges Halbjahr</option><option value="sj">ganzes Schuljahr</option><option value="30">letzte 30 Tage</option><option value="heute">nur heute</option></select></label>
     </div>
     <p class="leise" style="margin:0">So sieht es jeder Schüler in Moodle unter „Bewertungen“: die Punkte als Bewertung, darunter das Feedback.</p>
-    <div class="anleitung nur-moodle"><b>Direkt in Moodle eintragen</b>
+    <div class="anleitung nur-moodle"><b>Direkt in den Notenkurs der Klasse eintragen</b>
       <div class="zeile" style="align-items:center;margin-top:6px">
-        <label>Kurs <select id="mdKurs"></select></label>
-        <label class="leise">oder Kursnummer <input type="number" id="mdKursNr" inputmode="numeric" placeholder="z. B. 3176" style="width:8em;min-width:0;flex:none"></label>
-        <label>Bewertungsaspekt <select id="mdAspekt"></select></label>
+        <label>Notenkurs <select id="mdKurs" disabled></select></label>
+        <label>Zeile <select id="mdAspekt" disabled></select></label>
         <button id="mdEintragen" class="haupt" disabled>In Moodle eintragen</button>
       </div>
       <div id="mdInfo" class="leise" style="margin-top:6px"></div>

@@ -6,6 +6,8 @@ Sitzplan je Klasse und Schnellbewertung der Projektkompetenz im Unterricht, geda
   Bemerkungen gehen nur mit dem Häkchen „für den Schüler sichtbar“ in die Rückmeldung an den Schüler.
 - Sitzplan per Ziehen anlegen, Fotos mit der Kamera aufnehmen und zuschneiden.
 - Teilnehmerliste als CSV aus Moodle einlesen, Ergebnis als CSV für „Bewertungen → Import“ in Moodle ausgeben.
+  Die Fassung, die als Datei in Moodle liegt, trägt die Noten auch direkt ein – nur in den Notenkurs der Klasse, Zeile „Arbeiten im Unterricht“
+  des gewählten Halbjahres – und liest jede Note danach aus Moodle zurück.
 
 ## Datenschutz
 

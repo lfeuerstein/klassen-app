@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-06.48';
+  const STAND = '2026-12-06.49';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -295,6 +295,9 @@
   const sjName = (j) => j + '/' + String(j + 1).slice(2);
   const hjName = (n) => ((n % 2) + 1) + '. Halbjahr ' + sjName(Math.floor(n / 2));
   const zeitraumName = (z) => z === 'hj' ? hjName(hjSchl(Date.now())) : z === 'hjv' ? hjName(hjSchl(Date.now()) - 1) : z === 'sj' ? 'Schuljahr ' + sjName(sjVon(Date.now())) : z === '30' ? 'letzte 30 Tage' : z === 'heute' ? 'heute' : 'alle Tage';
+  // Name der App-Zeile im Notenkurs: „Arbeiten im Unterricht (1. Halbjahr 2026/27)“ (Zettel der Zentrale SHK-City vom 06.12.2026)
+  const AIU = 'Arbeiten im Unterricht';
+  const aiuName = (n) => AIU + ' (' + hjName(n) + ')';
   const eintraege = (id, zeitraum) => {
     const l = (kd() && kd().protokoll[id]) || [], jetzt = Date.now();
     if (zeitraum === 'heute') return l.filter((e) => tag(e.zeit) === tag(jetzt));
@@ -890,9 +893,9 @@
   // Bewertungskriterien auch die Möglichkeit, dass man den entsprechenden Schüler einstellt, dass man als Lehrer die Schüleransicht sieht, sodass ich dort
   // mit einem Klick hinspringen kann, dass ich sehe, was sieht der Schüler.“) ----------
   // Moodle zeigt der Lehrkraft unter /grade/report/user/index.php?id=<Kurs>&userid=<Konto> die Bewertungsübersicht so, wie der Schüler sie sieht
-  // (verborgene Zeilen fehlen, Summen wie beim Schüler). Kurs: d.ansichtKurs, sonst der Notenkurs d.kurs („Nach Moodle …“); ist keiner bekannt, fragt
-  // der Dialog einmal und merkt ihn je Klasse. Nur in der Moodle-Fassung und nur mit Moodle-Konto (s.mid). Öffnet einen neuen Tab, die App bleibt offen.
-  const ansichtKurs = (d) => (d && Number(d.ansichtKurs || d.kurs)) || null;
+  // (verborgene Zeilen fehlen, Summen wie beim Schüler). Kurs: d.ansichtKurs, sonst der Notenkurs der Klasse (d.notenkurs, seit Stand .49), sonst d.kurs; ist keiner
+  // bekannt, fragt der Dialog einmal und merkt ihn je Klasse. Nur in der Moodle-Fassung und nur mit Moodle-Konto (s.mid). Öffnet einen neuen Tab, die App bleibt offen.
+  const ansichtKurs = (d) => (d && Number(d.ansichtKurs || (d.notenkurs && d.notenkurs.id) || d.kurs)) || null;
   const schuelerAnsichtUrl = (kurs, mid) => '/grade/report/user/index.php?id=' + Number(kurs) + '&userid=' + Number(mid);
   function ansichtKnoepfe(s) {
     if (!IN_MOODLE || !s || !s.mid) return null;
@@ -1459,7 +1462,8 @@
     const zr = $('zeitraum').value, datum = new Date().toLocaleDateString('de-DE');
     return schueler().map((s) => {
       const nv = noteVon(s.id, zr); if (nv.note === null && !eintraege(s.id, zr).some(sichtbar)) return null;
-      const teile = ['Projektkompetenz, ' + zeitraumName(zr) + ', Stand ' + datum + (nv.note === null ? '' : ': Note ' + komma(nv.note))];
+      // Kopf wie die Zeile im Notenkurs (Noten in Moodle Nr. 35, Stand .49): „Arbeiten im Unterricht, 1. Halbjahr 2026/27, Stand …“ – bis .48 „Projektkompetenz, …“
+      const teile = [AIU + ', ' + zeitraumName(zr) + ', Stand ' + datum + (nv.note === null ? '' : ': Note ' + komma(nv.note))];
       for (const k of st.kriterien) {
         const w = eintraege(s.id, zr).filter((e) => e.k === k.id && e.w).map((e) => ZEIG(e.w));
         if (w.length) teile.push(k.name + ': ' + w.join(' ') + ' (Ø ' + komma(nv.je[k.id].m) + (nv.je[k.id].tage > 1 ? ' aus ' + nv.je[k.id].tage + ' Tagen' : '') + ')');
@@ -1490,7 +1494,7 @@
     for (const o of $('zeitraum').options) if (['hj', 'hjv', 'sj'].includes(o.value)) o.textContent = zeitraumName(o.value);
     zeichneExport(); $('exportDlg').showModal(); if (IN_MOODLE) mdVorbereiten();
   });
-  $('zeitraum').addEventListener('change', zeichneExport);
+  $('zeitraum').addEventListener('change', () => { zeichneExport(); if (IN_MOODLE) mdVorbereiten(); }); // die Zeile im Notenkurs hängt am Halbjahr (Nr. 37)
   $('csvKnopf').addEventListener('click', () => {
     const esc = (x) => '"' + String(x).replace(/"/g, '""') + '"';
     const sp = $('spalteName').value.trim() || 'Projektkompetenz';
@@ -1916,7 +1920,8 @@
   const MO = { sk: '', ctx: '', repo: '4', rev: 0, zuletzt: null, bereit: false, laeuft: false, nochmal: false, timer: null, fotoAuftraege: new Map(), origAuftraege: new Map(), kurse: null,
     fotoOffen: new Map(), origOffen: new Map(), fotoVer: new Map(), origVer: new Map(), fotoHolt: false, fotoNochmal: false, fotoTimer: null, // …Offen: noch zu holen, …Ver: vorhandene Version
     konto: '', basis: null, sperre: 0, geprueft: 0, kopieUm: 0, fehler: '', swFehler: '', startHinweis: '', verbunden: '', gepuffert: false, listeFehlt: true, vollstaendig: false, geraetFehlt: new Map(),
-    offenSeit: 0, neueFassung: '', fassungUm: 0, fensterUm: 0, geoeffnetUm: 0 }; // seit Stand .48: roter Streifen, neue Fassung, Fenster beim Öffnen
+    offenSeit: 0, neueFassung: '', fassungUm: 0, fensterUm: 0, geoeffnetUm: 0, // seit Stand .48: roter Streifen, neue Fassung, Fenster beim Öffnen
+    uid: 0 }; // seit Stand .49: eigene Moodle-Nutzernummer – die Zeile des Lehrers nie als Schüler übernehmen oder benoten (KRITIK R-M1)
   const ORDNER = '/klassen-app/', FOTO_ORDNER = '/klassen-app/fotos/', ORIG_ORDNER = '/klassen-app/fotos/original/';
   MO.ajax = async (methodname, args, nochmal = true) => {
     try { return await MO.ajax1(methodname, args); } catch (e) {
@@ -1949,6 +1954,7 @@
     if (!ctx) throw new Error('„Meine Dateien“ nicht gefunden');
     if (MO.konto && MO.konto !== ctx) throw new Error('konto'); // 🔴 anderes Moodle-Konto: nichts laden, nichts senden (seit Stand .35)
     MO.sk = sk; MO.ctx = MO.konto = ctx;
+    MO.uid = Number((html.match(/"userId":(\d+)/) || [])[1]) || MO.uid; // aus M.cfg der Seite (gemessen 06.12.2026: gleich M.cfg.userId)
     MO.repo = (js.match(/"type":"upload"[^}]*?"id":"?(\d+)/) || [])[1] || MO.repo;
     return { doc, itemid: feld.value };
   };
@@ -2515,7 +2521,7 @@
   async function moodleKurse() {
     if (!MO.kurse) {
       const d = await MO.ajax('core_course_get_enrolled_courses_by_timeline_classification', { classification: 'all', limit: 0, offset: 0, sort: 'fullname' });
-      MO.kurse = (d.courses || []).map((c) => ({ id: c.id, name: c.fullname, bereich: c.coursecategory || '' }))
+      MO.kurse = (d.courses || []).map((c) => ({ id: c.id, name: c.fullname, bereich: c.coursecategory || '', idnummer: c.idnumber || '', kurz: c.shortname || '' }))
         .sort((a, b) => (a.bereich + ' ' + a.name).localeCompare(b.bereich + ' ' + b.name, 'de'));
     }
     return MO.kurse;
@@ -2560,10 +2566,10 @@
   }
   $('mkKurs').addEventListener('change', () => mkKursGewaehlt().catch((e) => { $('mkVorschau').textContent = moodleFehler(e); }));
   $('mkKursNr').addEventListener('change', () => { if (kursNummer($('mkKurs'), $('mkKursNr'))) mkKursGewaehlt().catch((e) => { $('mkVorschau').textContent = moodleFehler(e); }); });
-  $('mdKursNr').addEventListener('change', () => { if (kursNummer($('mdKurs'), $('mdKursNr'))) mdAspekte().catch((e) => { $('mdInfo').textContent = moodleFehler(e); }); });
   $('mkGruppe').addEventListener('change', () => mkLaden().catch((e) => { $('mkVorschau').textContent = moodleFehler(e); }));
   $('mkZiel').addEventListener('change', () => { $('mkNeuName').hidden = !!$('mkZiel').value; });
-  const mkNutzer = (d) => (d.users || []).map((u) => ({ mid: u.id, name: ((u.firstname || '') + ' ' + (u.lastname || '')).trim() || u.fullname, mail: u.email || '',
+  // Bewertbare Teilnehmer ohne den Lehrer selbst: Er ist in Notenkursen zusätzlich Teilnehmer/in (Kernregel) – seine Zeile nie übernehmen (KRITIK R-M1, Stand .49)
+  const mkNutzer = (d) => (d.users || []).filter((u) => !MO.uid || Number(u.id) !== MO.uid).map((u) => ({ mid: u.id, name: ((u.firstname || '') + ' ' + (u.lastname || '')).trim() || u.fullname, mail: u.email || '',
     vorname: (u.firstname || '').trim(), nachname: (u.lastname || '').trim(), bild: /\/user\/icon\//.test(u.profileimageurl || '') ? u.profileimageurl : '' }));
   // „1BFSHK1 (2026/27) Globale Gruppe“ → „1BFSHK1“
   const kurzName = (n) => n.replace(/\s*Globale Gruppe\s*$/i, '').replace(/\s*\(\d{4}\/\d{2}\)\s*$/, '').trim() || n;
@@ -2657,42 +2663,137 @@
   }
   $('shkAlle').addEventListener('click', () => shkAnlegen(shkGruppen));
 
-  // Noten direkt in einen Bewertungsaspekt eintragen – wie in Moodle unter Bewertungen › Einzelansicht von Hand
+  // ---------- Noten direkt in den Notenkurs (Noten in Moodle Nr. 35 und 37, Stand .49) ----------
+  // Das Ziel ist fest: der Notenkurs der Klasse – ein Moodle-Kurs der Zentrale SHK-City mit der ID-Nummer „shk-noten-<klasse>-<Schuljahr der Anlage>“ (sie bleibt beim
+  // jährlichen Umbenennen gleich, KRITIK R-H4) – und darin genau die Zeile „Arbeiten im Unterricht (<Halbjahr>)“. Keine freie Wahl mehr: In eine Skalen-Zeile speichert
+  // Moodle die Punkte still als Stufen-Nummer (Note 4,0 → 40 Punkte → „2.1“, KRITIK T-S1). Die Nummer der Zeile wird mit dem Zettel der Zentrale gegengeprüft
+  // („notenkurs-m2ah2-an-klassen-app-05-12.md“ vom 06.12.2026: Berufsschule 17795, AddOn-Probe 5857); ein neues Halbjahr kommt mit neuem Zettel und neuer Fassung.
+  // Die Klasse merkt sich ihren Notenkurs in d.notenkurs (d.kurs bleibt für „Klasse aus Moodle-Kurs“). Jede Note gilt für genau ein Halbjahr (Nr. 37). Nach dem
+  // Eintragen liest die App jede Note und Rückmeldung aus dem Bericht „Benutzer“ zurück – er zeigt die Werte auch ohne „Bearbeiten einschalten“ (gemessen 06.12.2026;
+  // die Einzelansicht zeigt dann keine Felder). Eingetragen wird wie bisher über die Einzelansicht (wie in Moodle von Hand), nur für Teilnehmer des Notenkurses.
+  const NOTENZEILEN = { 'shk-noten-m2ah2-2026|Arbeiten im Unterricht (1. Halbjahr 2026/27)': [17795, 5857] };
+  const klein = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9äöüß]/g, '');
+  let mdZiel = null, mdLauf = 0;
+  function notenkursVon(d, kurse) {
+    const nk = kurse.filter((k) => /^shk-noten-/i.test(k.idnummer));
+    if (d.notenkurs) return nk.find((k) => k.idnummer.toLowerCase() === String(d.notenkurs.idnummer || '').toLowerCase()) || nk.find((k) => k.id === Number(d.notenkurs.id)) || null;
+    const kern = klein(kurzName((d.quelle && d.quelle.name) || d.name || '')); if (!kern) return null;
+    const passt = nk.filter((k) => new RegExp('^shk-noten-' + kern + '-\\d{4}$').test(k.idnummer.toLowerCase())), kurzGleich = (k) => klein(k.kurz) === 'shkcitynoten' + kern;
+    const t = passt.length > 1 ? passt.filter(kurzGleich) : passt.length ? passt : nk.filter(kurzGleich);
+    return t.length === 1 ? t[0] : null; // mehrere Treffer: lieber nichts raten
+  }
+  const anzeigen = (sel, text) => { sel.innerHTML = ''; sel.append(new Option(text, '')); sel.disabled = true; };
   async function mdVorbereiten() {
-    $('mdInfo').textContent = 'Kurse werden geladen …'; $('mdEintragen').disabled = true;
-    try { kursOptionen($('mdKurs'), await moodleKurse(), kd().kurs); await mdAspekte(); } catch (e) { $('mdInfo').textContent = moodleFehler(e); }
-  }
-  async function mdAspekte() {
-    const sel = $('mdAspekt'); sel.innerHTML = ''; $('mdEintragen').disabled = true; $('mdInfo').textContent = 'Bewertungsaspekte werden geladen …';
-    const d = await MO.ajax('core_grades_get_gradeitems', { courseid: Number($('mdKurs').value) });
-    for (const g of d.gradeItems || []) sel.append(new Option(g.itemname + (g.category ? ' – ' + g.category : ''), g.id));
-    if (kd().aspekt && [...sel.options].some((o) => o.value === String(kd().aspekt))) sel.value = String(kd().aspekt);
-    $('mdEintragen').disabled = !sel.options.length;
-    $('mdInfo').textContent = sel.options.length
-      ? 'Den Bewertungsaspekt (z. B. „Arbeiten im Unterricht“ unter Projektkompetenz › Pflicht) legst du einmal in Moodle an: Bewertungen › Bewertungen einrichten › Hinzufügen › Bewertungsaspekt.'
-      : 'In diesem Kurs gibt es noch keinen Bewertungsaspekt. Lege ihn in Moodle an: Bewertungen › Bewertungen einrichten › Hinzufügen › Bewertungsaspekt.';
-  }
-  $('mdKurs').addEventListener('change', () => mdAspekte().catch((e) => { $('mdInfo').textContent = moodleFehler(e); }));
-  $('mdEintragen').addEventListener('click', async () => {
-    const d = kd(), kurs = Number($('mdKurs').value), item = Number($('mdAspekt').value), aspekt = $('mdAspekt').selectedOptions[0].textContent;
-    const zeilen = exportZeilen().filter((r) => r.note !== null), mit = zeilen.filter((r) => r.s.mid), ohne = zeilen.length - mit.length;
-    if (!mit.length) { alert('Es gibt noch keine Noten von Schülern, die aus Moodle übernommen wurden.'); return; }
-    // Vor dem Senden genau den Text zeigen, den der Schüler liest (Stand .48, Vorschlag 3) – hier an einem Beispiel, alle stehen in der Tabelle darunter
-    const bsp = mit[0], bspText = bsp.feedback.length > 700 ? bsp.feedback.slice(0, 700) + ' …' : bsp.feedback;
-    if (!confirm(mit.length + (mit.length === 1 ? ' Note' : ' Noten') + ' mit Rückmeldung in „' + aspekt + '“ eintragen?\nVorhandene Werte dieser Schüler in diesem Bewertungsaspekt werden ersetzt.' + (ohne ? '\n' + ohne + ' Schüler ohne Moodle-Konto werden übersprungen.' : '')
-      + '\n\nSo liest es zum Beispiel ' + bsp.s.name + ' (' + bsp.punkte + ' Punkte):\n' + bspText + '\n\nDie Texte aller Schüler stehen in der Spalte „Rückmeldung“.')) return;
-    $('mdInfo').textContent = 'Wird eingetragen …'; $('mdEintragen').disabled = true;
+    const lauf = ++mdLauf, info = $('mdInfo'), knopf = $('mdEintragen'), d = kd(), zr = $('zeitraum').value;
+    mdZiel = null; knopf.disabled = true; anzeigen($('mdKurs'), '…'); anzeigen($('mdAspekt'), '…'); info.textContent = 'Notenkurs wird gesucht …';
+    if (!d) return;
     try {
+      let k = notenkursVon(d, await moodleKurse());
+      if (!k) { MO.kurse = null; k = notenkursVon(d, await moodleKurse()); } // Kursliste frisch holen: der Notenkurs kann neu sein
+      if (lauf !== mdLauf) return;
+      anzeigen($('mdKurs'), k ? k.kurz || k.name : '– kein Notenkurs –');
+      if (!k) {
+        anzeigen($('mdAspekt'), '–');
+        info.textContent = d.notenkurs
+          ? 'Der Notenkurs dieser Klasse (ID-Nummer „' + d.notenkurs.idnummer + '“) ist in deiner Moodle-Kursliste nicht zu finden. Bitte der Zentrale SHK-City sagen. Bis dahin geht nur „Datei für Moodle speichern“.'
+          : 'Für die Klasse „' + d.name + '“ gibt es noch keinen Notenkurs in Moodle. Notenkurse legt die Zentrale SHK-City an. Bis dahin geht nur „Datei für Moodle speichern“.';
+        return;
+      }
+      if (zr !== 'hj' && zr !== 'hjv') {
+        anzeigen($('mdAspekt'), '–');
+        info.textContent = 'Jede Note gehört zu genau einem Halbjahr. Zum Eintragen oben bei „Zeitraum“ „' + zeitraumName('hj') + '“ oder „' + zeitraumName('hjv') + '“ wählen.';
+        return;
+      }
+      const n = hjSchl(Date.now()) - (zr === 'hjv' ? 1 : 0), name = aiuName(n);
+      anzeigen($('mdAspekt'), name);
+      const g = await MO.ajax('core_grades_get_gradeitems', { courseid: k.id });
+      if (lauf !== mdLauf) return;
+      const treffer = (g.gradeItems || []).filter((x) => x.itemname === name);
+      if (treffer.length !== 1) {
+        info.textContent = treffer.length ? 'Die Zeile „' + name + '“ gibt es im Notenkurs ' + treffer.length + '-mal. Zur Sicherheit trägt die App nichts ein – bitte der Zentrale SHK-City sagen.'
+          : 'Im Notenkurs gibt es noch keine Zeile „' + name + '“. Die Zentrale SHK-City legt sie an.';
+        return;
+      }
+      const item = Number(treffer[0].id), erlaubt = NOTENZEILEN[k.idnummer.toLowerCase() + '|' + name] || [];
+      if (!erlaubt.includes(item)) {
+        info.textContent = 'Die Zeile „' + name + '“ ist in dieser Fassung der App noch nicht freigegeben: Ihre Nummer (' + item + ') steht auf keinem Zettel der Zentrale SHK-City. Zur Sicherheit trägt die App nichts ein; es braucht eine neue Fassung.';
+        return;
+      }
+      mdZiel = { klasse: st.klasse, zr, n, kurs: k.id, idnummer: k.idnummer, kurz: k.kurz || k.name, item, name };
+      const z = d.notenkurs && d.notenkurs.zuletzt;
+      info.textContent = 'Die Noten gehen in den Notenkurs „' + mdZiel.kurz + '“, Zeile „' + name + '“. In andere Zeilen trägt die App nichts ein.'
+        + (z && z.um ? ' Zuletzt eingetragen: ' + new Date(z.um).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' Uhr, '
+          + z.anzahl + (z.anzahl === 1 ? ' Note' : ' Noten') + ' in „' + z.zeile + '“.' : '');
+      knopf.disabled = false;
+    } catch (e) { if (lauf === mdLauf) info.textContent = moodleFehler(e); }
+  }
+  // Zurücklesen: Bericht „Benutzer“ für alle (userid=0), wer dort fehlt, einzeln. Zellen über headers="… row_<Zeile>_<Nutzer> …"; Note z. B. „74,00 % (2,3)“.
+  async function mdZuruecklesen(kurs, item, liste) {
+    const gelesen = new Map();
+    const lies = async (uid) => {
+      const html = await mitFrist(60000, async (signal) => (await fetch('/grade/report/user/index.php?id=' + kurs + '&userid=' + uid, { credentials: 'same-origin', cache: 'no-store', signal })).text());
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      for (const r of liste) {
+        const mid = Number(r.s.mid); if (gelesen.has(mid)) continue;
+        const g = doc.querySelector('td.column-grade[headers~="row_' + item + '_' + mid + '"]'); if (!g) continue;
+        const f = doc.querySelector('td.column-feedback[headers~="row_' + item + '_' + mid + '"]');
+        gelesen.set(mid, { note: g.textContent.replace(/\s+/g, ' ').trim(), feedback: f ? f.textContent : '' });
+      }
+    };
+    let lesefehler = '';
+    const versuche = (uid) => lies(uid).catch((e) => { lesefehler = (e && e.message) || 'keine Antwort'; });
+    await versuche(0);
+    for (const r of liste) if (!gelesen.has(Number(r.s.mid))) await versuche(Number(r.s.mid));
+    const ohne = (t) => String(t || '').replace(/\s+/g, ''), nurText = (t) => String(t || '').replace(/[^\p{L}\p{N}]+/gu, '');
+    return liste.map((r) => {
+      const x = gelesen.get(Number(r.s.mid)); if (!x) return { r, ok: false, grund: lesefehler ? 'nicht zurückgelesen: ' + lesefehler : 'in Moodle nicht zu finden' };
+      const p = x.note.match(/(-?\d+(?:[.,]\d+)?)\s*%/) || x.note.match(/(-?\d+(?:[.,]\d+)?)/), wert = p ? Number(p[1].replace(',', '.')) : null;
+      const stufe = (x.note.match(/\((\d,\d)\)/) || [])[1] || '';
+      // Rückmeldung: gleich ohne Leerraum (Moodle macht aus Zeilenumbrüchen <br>) – oder gleich in Buchstaben und Ziffern (Moodle-Filter zeigen z. B. „:)“ als Bild)
+      const fbOk = ohne(x.feedback) === ohne(r.feedback) || nurText(x.feedback) === nurText(r.feedback);
+      const grund = wert === null ? 'in Moodle steht keine Note' : Math.abs(wert - r.punkte) > 0.005 ? 'Moodle zeigt ' + String(wert).replace('.', ',') + ' statt ' + r.punkte + ' Punkte' : !fbOk ? 'Rückmeldung fehlt oder ist anders' : '';
+      return { r, ok: !grund, grund, stufe, stufeAnders: !!stufe && stufe !== komma(r.note) };
+    });
+  }
+  $('mdEintragen').addEventListener('click', async () => {
+    const d = kd(), z = mdZiel, info = $('mdInfo'), knopf = $('mdEintragen'), zr = $('zeitraum');
+    if (!d || !z || z.klasse !== st.klasse || z.zr !== zr.value) { mdVorbereiten(); return; }
+    knopf.disabled = true; zr.disabled = true; info.textContent = 'Teilnehmer des Notenkurses werden geladen …'; // Halbjahr bleibt, bis alles zurückgelesen ist
+    try {
+      const im = new Set(((await MO.ajax('core_grades_get_enrolled_users_for_selector', { courseid: z.kurs })).users || []).map((u) => Number(u.id)));
+      if (mdZiel !== z) return; // inzwischen anderes Halbjahr oder andere Klasse gewählt
+      const zeilen = exportZeilen().filter((r) => r.note !== null);
+      const eigen = (r) => !!(r.s.mid && MO.uid && Number(r.s.mid) === MO.uid); // nie die Zeile des Lehrers (KRITIK R-M1)
+      const mit = zeilen.filter((r) => r.s.mid && !eigen(r) && im.has(Number(r.s.mid)));
+      const ohneKonto = zeilen.filter((r) => !r.s.mid).length, nichtIm = zeilen.filter((r) => r.s.mid && !eigen(r) && !im.has(Number(r.s.mid))), lehrer = zeilen.some(eigen);
+      const uebersprungen = [ohneKonto ? ohneKonto + ' ohne Moodle-Konto' : '', nichtIm.length ? nichtIm.length + ' nicht im Notenkurs eingeschrieben (' + nichtIm.map((r) => r.s.name).join(', ') + ')' : '',
+        lehrer ? 'deine eigene Zeile' : ''].filter(Boolean).join(', ');
+      if (!mit.length) { info.textContent = 'Keine Note kann in den Notenkurs gehen' + (uebersprungen ? ' – übersprungen: ' + uebersprungen : '') + '.'; knopf.disabled = false; return; }
+      // Vor dem Senden genau den Text zeigen, den der Schüler liest (Stand .48, Vorschlag 3) – hier an einem Beispiel, alle stehen in der Tabelle darunter
+      const bsp = mit[0], bspText = bsp.feedback.length > 700 ? bsp.feedback.slice(0, 700) + ' …' : bsp.feedback;
+      if (!confirm(mit.length + (mit.length === 1 ? ' Note' : ' Noten') + ' mit Rückmeldung eintragen?\nNotenkurs „' + z.kurz + '“, Zeile „' + z.name + '“.\nVorhandene Werte dieser Schüler in dieser Zeile werden ersetzt.'
+        + (uebersprungen ? '\nÜbersprungen: ' + uebersprungen + '.' : '')
+        + '\n\nSo liest es zum Beispiel ' + bsp.s.name + ' (' + bsp.punkte + ' Punkte):\n' + bspText + '\n\nDie Texte aller Schüler stehen in der Spalte „Rückmeldung“.')) { knopf.disabled = false; info.textContent = 'Nichts eingetragen.'; return; }
+      info.textContent = 'Wird eingetragen …';
       if (!MO.sk) await MO.formular();
-      const fd = new URLSearchParams({ sesskey: MO.sk, itemid: String(item) });
-      for (const r of mit) { fd.append('finalgrade_' + item + '_' + r.s.mid, String(r.punkte)); fd.append('feedback_' + item + '_' + r.s.mid, r.feedback); }
-      const res = await fetch('/grade/report/singleview/index.php?id=' + kurs + '&item=grade&itemid=' + item, { method: 'POST', credentials: 'same-origin', body: fd });
+      const fd = new URLSearchParams({ sesskey: MO.sk, itemid: String(z.item) });
+      for (const r of mit) { fd.append('finalgrade_' + z.item + '_' + r.s.mid, String(r.punkte)); fd.append('feedback_' + z.item + '_' + r.s.mid, r.feedback); }
+      const res = await fetch('/grade/report/singleview/index.php?id=' + z.kurs + '&item=grade&itemid=' + z.item, { method: 'POST', credentials: 'same-origin', body: fd });
+      if (/\/login\//.test(res.url)) throw new Error('anmelden');
       const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
       const meldung = [...doc.querySelectorAll('.alert')].map((e) => e.textContent.replace(/Systemnachricht schließen|×/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ');
-      d.kurs = kurs; d.aspekt = item; sichern();
-      $('mdInfo').textContent = (meldung || 'Antwort von Moodle: ' + res.status) + ' – prüfen in Moodle unter Bewertungen › Einzelansicht.';
-    } catch (e) { $('mdInfo').textContent = moodleFehler(e); }
-    $('mdEintragen').disabled = false;
+      info.textContent = 'Eingetragen – die App liest jetzt jede Note aus Moodle zurück …';
+      const pruef = await mdZuruecklesen(z.kurs, z.item, mit);
+      const gut = pruef.filter((x) => x.ok), schlecht = pruef.filter((x) => !x.ok), stufen = gut.filter((x) => x.stufeAnders);
+      d.notenkurs = Object.assign({}, d.notenkurs, { id: z.kurs, idnummer: z.idnummer }); // fest für diese Klasse
+      if (gut.length) d.notenkurs.zuletzt = { um: Date.now(), zeile: z.name, anzahl: gut.length };
+      sichern();
+      info.textContent = (schlecht.length
+        ? '⚠ Bei ' + schlecht.length + ' von ' + pruef.length + ' Schülern stimmt etwas nicht: ' + schlecht.map((x) => x.r.s.name + ' (' + x.grund + ')').join('; ') + '. Bitte noch einmal „In Moodle eintragen“ tippen oder in Moodle unter „Bewertungen“ nachsehen.'
+        : '✓ ' + gut.length + (gut.length === 1 ? ' Note' : ' Noten') + ' in „' + z.name + '“ eingetragen und aus Moodle zurückgelesen: Punkte und Rückmeldung stimmen.')
+        + (stufen.length ? ' Hinweis: Moodle zeigt bei ' + stufen.map((x) => x.r.s.name + ' die Note ' + x.stufe + ' statt ' + komma(x.r.note)).join(', ') + '.' : '')
+        + (uebersprungen ? ' Übersprungen: ' + uebersprungen + '.' : '') + (meldung ? ' (Moodle: ' + meldung + ')' : '');
+    } catch (e) { info.textContent = moodleFehler(e); } finally { zr.disabled = false; knopf.disabled = !mdZiel; }
   });
 
   // ---------- Start ----------
@@ -2715,6 +2816,7 @@
     abgleich: () => ({ rev: MO.rev, basis: !!MO.basis, offen: moodleOffen(), fehler: MO.fehler, offline: offlineAn(), vollstaendig: MO.vollstaendig, fotoFehlt: MO.fotoOffen.size, origFehlt: MO.origOffen.size, laeuft: MO.laeuft,
       eingaben: IN_MOODLE ? offeneZahl().n : 0, offenSeit: MO.offenSeit, neueFassung: MO.neueFassung }), fehlzeitenUebernehmen, fehlzeiten: (klasse, id) => fehlzeiten(id, st.klassen[klasse]),
     fassungPruefen: () => { MO.fassungUm = 0; return fassungPruefen(); }, // für Prüfskripte: sonst höchstens einmal je Stunde
+    notenZiel: () => mdZiel, eigeneNummer: () => MO.uid, // für Prüfskripte (Stand .49)
     zuschnitt: () => ({ zoom: foto.zoom, ox: foto.ox, oy: foto.oy, angefasst: !!foto.angefasst, format: CH / C, aus: AUS_B + '×' + AUS_H, bild: !!foto.img }) };
   start();
 })();
