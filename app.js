@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-06.49';
+  const STAND = '2026-12-06.50';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -464,10 +464,12 @@
     const sz = document.createElement('div'); sz.className = 'st-zahl';
     const sd = standDaten && s.mid ? standDaten.get(Number(s.mid)) : null;
     if (sd) { sz.textContent = sd.erledigt + '/' + standDaten.perlen; sz.classList.add('z-' + sd.zustand); sz.title = sd.erledigt + ' von ' + standDaten.perlen + ' Perlen erledigt'; }
-    else sz.textContent = s.mid && !standDaten ? '…' : '–';
+    else sz.textContent = s.mid && !standDaten && (standLaedt || !standKlasse) ? '…' : '–'; // „…“ nur, solange noch gelesen wird (bis Stand .49 blieb es auch nach einem Fehler stehen)
     const hs = sd && heatSpanne(); // Heatmap am Foto (nur im Reiter „Bearbeitungsstand“ sichtbar, siehe heatSpanne)
     if (hs) { k.classList.add('heat'); k.style.setProperty('--heat', heatFarbe(sd.erledigt, hs)); }
     k.append(bildEl(s), n, p, no, an, sz);
+    // Schalter „heute“ (Stand .50): wann zuletzt eine Aufgabe geschafft – nur im Reiter „Bearbeitungsstand“ und nur mit „Noten zeigen“ (am Beamer verborgen)
+    if (sd && standHeuteAn()) { const ht = document.createElement('div'); ht.className = 'st-heute'; ht.dataset.uid = String(Number(s.mid)); heuteFuellen(ht, sd); k.append(ht); }
     // Zahl der Tage mit Fehlzeit oben links (nur in „Anwesenheit“, seit Stand .29); rot = ganze Stunden dabei, orange = nur minutenweise
     if (modus === 'anwesenheit') {
       const f = fehlzeiten(s.id);
@@ -559,6 +561,7 @@
     if (gewaehlt && !finde(gewaehlt)) gewaehlt = null;
     document.body.classList.toggle('seite-offen', !!gewaehlt);
     zeichneSeite(); zeichneFuss(); einpassen(); sichern();
+    if (standFrei && modus !== 'stand') standRahmenFuer(d); // Vorladen (Stand .50): nach einem Klassenwechsel den Stand der neuen Klasse im Hintergrund holen
   }
 
   // ---------- Sitzplan in die Höhe einpassen (iPad-Test 27.11.2026) ----------
@@ -720,6 +723,8 @@
     zu.addEventListener('click', () => { gewaehlt = null; zeichne(); });
     kopf.append(b, h, g, zu); seite.append(kopf);
     const az = ansichtKnoepfe(s); if (az) seite.append(az);
+    // Aktueller Auftrag aus dem Bearbeitungsstand (Stand .50, Vorschlag 12): bleibt leer und unsichtbar, bis der Stand der Klasse gelesen ist
+    const al = document.createElement('label'); al.className = 'schalter auftrag-zeile'; al.dataset.sid = s.id; auftragFuellen(al, s); seite.append(al);
     if (st.nurVorname && gleicheVornamen(s)) {
       const l = document.createElement('label'); l.className = 'schalter nachname-zeigen' + (nameDoppelt(s) ? ' doppelt' : '');
       const c = document.createElement('input'); c.type = 'checkbox'; c.checked = mitNN(s);
@@ -767,6 +772,7 @@
           zt.textContent = new Date(e.zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
           const m = document.createElement('span'); m.className = 'marke'; m.style.background = WFARBE[e.w]; m.textContent = ZEIG(e.w);
           const tx = document.createElement('span'); tx.className = 'k-text'; tx.textContent = e.text || '';
+          if (e.auftrag) { const ba = document.createElement('span'); ba.className = 'bei-auftrag'; ba.textContent = (e.text ? ' · ' : '') + 'bei „' + e.auftrag + '“'; tx.append(ba); }
           if (e.text && e.sichtbar) { const a = document.createElement('span'); a.className = 'fs-marke'; a.textContent = '👁'; a.title = 'Diese Bemerkung sieht der Schüler in der Rückmeldung'; tx.append(' ', a); }
           const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Eintrag löschen';
           x.addEventListener('click', () => {
@@ -809,6 +815,7 @@
       const inh = document.createElement('span');
       if (e.w) { const m = document.createElement('span'); m.className = 'marke'; m.style.background = WFARBE[e.w]; m.textContent = ZEIG(e.w); inh.append(m, ' ' + ((st.kriterien.find((k) => k.id === e.k) || {}).name || '(Kriterium entfernt)') + (e.text ? ' – ' + e.text : '')); }
       else inh.textContent = (e.abw ? '⦸ ' : '✎ ') + e.text;
+      if (e.auftrag) { const ba = document.createElement('span'); ba.className = 'bei-auftrag'; ba.textContent = ' · bei „' + e.auftrag + '“'; inh.append(ba); }
       d.append(zeit, inh);
       if (e.text) { // nachträglich umstellen, falls das Häkchen vergessen wurde (oder zu viel war)
         const t = document.createElement('button'); t.type = 'button'; t.className = 'fs-knopf' + (e.sichtbar ? ' an' : '');
@@ -837,27 +844,157 @@
   }
   const standApi = () => { try { return standRahmen && standRahmen.contentWindow && standRahmen.contentWindow.__einzel; } catch (_) { return null; } };
   function standJetzt() { const api = standApi(), s = gewaehlt && finde(gewaehlt); if (api) api.zeige(s && s.mid ? s.mid : null); }
-  function standRahmenFuer(d) {
+
+  // ---------- Stand .50 (Analyse der Zentrale vom 05.12.2026, Vorschläge 11 und 12; Ja des Lehrers 05.12. 21:37 zu allen Empfehlungen) ----------
+  // Vorschlag 11 „Wer kommt gerade nicht weiter? – während der Stunde“: „Im Reiter „Stand“ ein Schalter „heute“: An jedem Foto steht, wann der Schüler heute zuletzt eine
+  // Aufgabe geschafft hat („vor 5 Min.“, „seit 40 Min. nichts“) – aus den Zeiten, die Moodle ohnehin speichert. Beim Öffnen der App lädt sie den Stand der Klasse schon im
+  // Hintergrund; ohne Netz zeigt sie den letzten Stand mit Uhrzeit. Am Beamer bleibt das verborgen, wie die Noten.“
+  // Vorschlag 12 „Bewertung mit dem Auftrag verbinden“: „Beim Antippen eines Schülers zeigt die App seinen aktuellen Auftrag aus dem Reiter „Stand“ mit an und merkt ihn beim
+  // Eintrag. In der Rückmeldung steht dann zum Beispiel „bei „Nur 230 Volt?““.“
+  // Zeiten (seit) und Auftrag (auftrag) rechnet der Stadtplan – die App fragt nur window.__einzel.alle() (eine Rechnung, keine Kopie der Ketten-Regeln). Liefert der Stadtplan
+  // die beiden Angaben noch nicht (Fassung vor dem Zettel klassen-app-50-stadtplan-wunsch-an-zentrale-06-12.md), bleiben Schalter und Auftragszeile unsichtbar.
+  const STAND_HEUTE_KEY = 'klassen-app-stand-heute', HEUTE_LANG_MIN = 30, STAND_NEU_MS = 5 * 60000, STAND_BENUTZT_MS = 15 * 60000;
+  let standHeute = (() => { try { return localStorage.getItem(STAND_HEUTE_KEY) === '1'; } catch (e) { return false; } })(); // Ansicht dieses Geräts, kein Teil der Daten
+  let standFrei = false, standLaedt = false, standFehlerText = '', standFehlerUm = 0, standVersuchUm = 0, beruehrtUm = Date.now();
+  const standHeuteAn = () => standHeute && !!standDaten && standDaten.mitZeit;
+  const istHeute = (t) => !!t && tag(t) === tag(Date.now());
+  const uhrText = (t) => (istHeute(t) ? new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : zeitText(t));
+  // Antwort des Stadtplans (oder der gemerkte letzte Stand vom Gerät) → standDaten: je Moodle-Nutzernummer erledigt, zustand, seit, auftrag – keine Namen
+  function standSetzen(a, kl, alt) {
+    const m = new Map((a.schueler || []).map((x) => [Number(x.uid), x]));
+    m.perlen = a.perlen; m.klasse = kl; m.alt = !!alt; m.um = Number(a.stand) || Number(a.um) || Date.now();
+    m.mitZeit = (a.schueler || []).some((x) => 'seit' in x); m.mitAuftrag = (a.schueler || []).some((x) => 'auftrag' in x);
+    standDaten = m;
+  }
+  // Letzter Stand auf dem Gerät – nur wo der Lehrer „auch ohne Internet nutzen“ eingeschaltet hat (Ausschalten leert ihn mit); er ist nur eine Hilfe: klappt das Merken
+  // nicht, bleibt „offline bereit“ davon unberührt.
+  const standMerken = async (kl, a, um) => {
+    if (!offlineAn()) return;
+    const kurz = (x) => Object.assign({ uid: x.uid, erledigt: x.erledigt, zustand: x.zustand }, 'seit' in x ? { seit: x.seit } : {}, 'auftrag' in x ? { auftrag: x.auftrag } : {});
+    try { await OFF.schreib('kv', 'standKlasse:' + kl, { um, perlen: a.perlen, schueler: (a.schueler || []).map(kurz) }); } catch (e) { /* nur eine Hilfe */ }
+  };
+  const standGemerkt = async (kl) => { if (!offlineAn()) return null; try { return (await OFF.lies('kv', 'standKlasse:' + kl)) || null; } catch (e) { return null; } };
+  // Nach neuen Zahlen: im Reiter „Bearbeitungsstand“ alles neu zeichnen (wie bisher), sonst nur die Auftragszeile nachtragen – in „Bewerten“ ginge sonst ein
+  // angefangener Text im Bemerkungsfeld verloren.
+  function standGeaendert() {
+    if (modus === 'stand' && !zug && !zeitStellt) zeichne();
+    else { const al = seite.querySelector('.auftrag-zeile'), s = gewaehlt && finde(gewaehlt); if (al && s && al.dataset.sid === s.id) auftragFuellen(al, s); standZeileFuellen(); }
+  }
+  function standFehler(kl, text) {
+    if (standKlasse !== kl) return;
+    clearInterval(standTimer); standLaedt = false; standFehlerText = text; standFehlerUm = Date.now(); standGeaendert();
+  }
+  // Warten, bis die Perlenkette gelesen ist; dann den Schüler zeigen und die Zahlen an die Karten. Auch nach „Neu lesen“ (bis dahin gibt alle() nichts zurück).
+  function standWarten(kl) {
+    clearInterval(standTimer); let n = 0; standLaedt = true;
+    standTimer = setInterval(() => {
+      if (standKlasse !== kl) { clearInterval(standTimer); return; }
+      if (++n > 600) { standFehler(kl, 'Der Stadtplan antwortet nicht.'); return; }
+      const api = standApi(); if (!api) return;
+      standJetzt();
+      const a = api.alle();
+      if (!a) { // der Stadtplan meldet selbst, wenn Moodle nicht erreichbar ist – dann gilt weiter der letzte Stand
+        let lage = null; try { lage = api.stand ? api.stand() : null; } catch (e) { lage = null; }
+        if (lage && lage.art === 'fehler') standFehler(kl, lage.text || 'Der Stadtplan konnte den Stand nicht lesen.');
+        return;
+      }
+      clearInterval(standTimer); standLaedt = false; standFehlerText = ''; standFehlerUm = 0;
+      standSetzen(a, kl, false); standMerken(kl, a, standDaten.um); standGeaendert();
+    }, 500);
+  }
+  function standRahmenFuer(d, sofort) {
     const kl = (d.quelle && d.quelle.name) || d.name;
-    if (standKlasse === kl) return;
-    standKlasse = kl; standDaten = null; standRahmen = null; clearInterval(standTimer);
+    // Ein gescheiterter Versuch (kein Netz, Anmeldung abgelaufen) wird wiederholt: im Reiter frühestens nach 30 s, mit „Neu lesen“ sofort – bis Stand .49 blieb es bis zum
+    // Klassenwechsel bei „nicht erreichbar“.
+    // Im Hintergrund (anderer Reiter) nur, wenn Moodle verbunden ist – sonst liefe bei abgelaufener Anmeldung alle 30 s eine vergebliche Anfrage.
+    const darf = sofort || (Date.now() - standFehlerUm > 30000 && navigator.onLine !== false && (modus === 'stand' || !(IN_MOODLE && MO.fehler)));
+    const nochmal = standKlasse === kl && !standRahmen && !standLaedt && !!standFehlerUm && darf;
+    if (standKlasse === kl && !nochmal) return;
+    if (standKlasse !== kl) standDaten = null;
+    standKlasse = kl; standRahmen = null; clearInterval(standTimer); standLaedt = true; standFehlerText = ''; standFehlerUm = 0; standVersuchUm = Date.now();
     standBox.innerHTML = '<p class="leise">Perlenkette wird geladen …</p>';
+    standGemerkt(kl).then((g) => { if (g && standKlasse === kl && !standDaten) { standSetzen(g, kl, true); standGeaendert(); } });
     standAdresse().then((url) => {
       if (standKlasse !== kl) return;
-      if (!url) { standBox.innerHTML = '<p class="leise">Den Bearbeitungsstand gibt es nur in der Moodle-Fassung der App – er kommt aus dem Stadtplan von SHK City.</p>'; return; }
+      if (!url) { standLaedt = false; standBox.innerHTML = '<p class="leise">Den Bearbeitungsstand gibt es nur in der Moodle-Fassung der App – er kommt aus dem Stadtplan von SHK City.</p>'; standZeileFuellen(); return; }
       const f = document.createElement('iframe'); f.className = 'stand-rahmen'; f.title = 'Perlenkette (Stadtplan SHK City)';
       f.src = url + (url.includes('?') ? '&' : '?') + 'einzel=' + encodeURIComponent(kl) + '&t=' + Math.floor(Date.now() / 36e5); // &t: höchstens eine Stunde alter Zwischenspeicher
       standBox.innerHTML = ''; standBox.append(f); standRahmen = f;
-      let n = 0;
-      standTimer = setInterval(() => { // warten, bis die Perlenkette gelesen ist; dann den Schüler zeigen und die Zahlen an die Karten
-        if (++n > 600 || standKlasse !== kl) { clearInterval(standTimer); return; }
-        const api = standApi(); if (!api) return;
-        standJetzt();
-        const a = api.alle(); if (!a) return;
-        clearInterval(standTimer); standDaten = new Map(a.schueler.map((x) => [Number(x.uid), x])); standDaten.perlen = a.perlen;
-        if (modus === 'stand') zeichne();
-      }, 500);
-    }).catch((e) => { standBox.innerHTML = '<p class="leise">Der Stadtplan ist gerade nicht erreichbar (' + ((e && e.message) || e) + ').</p>'; });
+      standWarten(kl);
+    }).catch((e) => {
+      if (standKlasse !== kl) return;
+      standBox.innerHTML = '<p class="leise">Der Stadtplan ist gerade nicht erreichbar (' + ((e && e.message) || e) + ').</p>';
+      standFehler(kl, 'Der Stadtplan ist gerade nicht erreichbar.');
+    });
+  }
+  // „Neu lesen“: der Stadtplan liest die Moodle-Berichte der Klasse noch einmal (window.__einzel.neu); steht kein Stadtplan da, ein neuer Versuch
+  function standNeuLesen() {
+    const d = kd(); if (!d || standLaedt) return;
+    const api = standApi(); standVersuchUm = Date.now();
+    if (api && typeof api.neu === 'function') {
+      try { api.neu(); } catch (e) { standFehler(standKlasse, 'Der Stadtplan konnte den Stand nicht neu lesen.'); return; }
+      standFehlerText = ''; standFehlerUm = 0; standWarten(standKlasse); standZeileFuellen();
+    } else { standFehlerUm = standFehlerUm || 1; standRahmenFuer(d, true); standZeileFuellen(); }
+  }
+  // Vorladen beim Öffnen der App: einmal je Klasse, im Hintergrund (der Rahmen steht unsichtbar in der Seitenspalte)
+  function standVorladen() { standFrei = true; const d = kd(); if (d) standRahmenFuer(d); }
+  // „vor 5 Min.“ / „seit 40 Min. nichts“ – aus dem letzten Abschluss einer Pflicht-Aufgabe (seit). Wer wartet oder fertig ist, steckt nicht fest.
+  function heuteLage(sd, jetzt = Date.now()) {
+    if (sd.zustand === 'fertig' || sd.zustand === 'naechster') return { art: 'fertig', text: 'fertig' };
+    if (sd.zustand === 'bewertung') return { art: 'wartet', text: 'wartet auf dich' };
+    if (sd.zustand === 'unterricht' || sd.zustand === 'wartet') return { art: 'wartet', text: 'wartet' };
+    if (sd.zustand === 'unbekannt') return { art: 'wartet', text: 'Stand unklar' };
+    const seit = Number(sd.seit) || 0;
+    if (!seit || tag(seit) !== tag(jetzt)) return { art: 'nichts', text: 'heute noch nichts' };
+    const min = Math.max(0, Math.floor((jetzt - seit) / 60000));
+    if (min < 1) return { art: 'frisch', text: 'gerade eben' };
+    if (min < HEUTE_LANG_MIN) return { art: 'frisch', text: 'vor ' + min + ' Min.' };
+    return { art: 'lang', text: 'seit ' + (min < 120 ? min + ' Min.' : Math.floor(min / 60) + ' Std.') + ' nichts' };
+  }
+  // Ist der Stand selbst älter als zwei Lesepausen, sind die Zeiten nur noch ein Anhalt (blass)
+  const standVeraltet = () => !!standDaten && (standDaten.alt || Date.now() - standDaten.um > 2 * STAND_NEU_MS + 60000);
+  function heuteFuellen(el, sd) {
+    const l = heuteLage(sd); el.textContent = l.text; el.className = 'st-heute h-' + l.art + (standVeraltet() ? ' alt' : '');
+    el.title = (sd.seit ? 'Letzte geschaffte Aufgabe: ' + uhrText(Number(sd.seit)) : 'Noch keine Aufgabe geschafft') + ' · Stand ' + uhrText(standDaten.um);
+  }
+  function heuteAuffrischen() {
+    if (!standHeuteAn()) return;
+    for (const el of document.querySelectorAll('.karte .st-heute')) { const sd = standDaten.get(Number(el.dataset.uid)); if (sd) heuteFuellen(el, sd); }
+  }
+  const standZeileText = () => {
+    if (!standDaten) return standLaedt ? 'Der Stand wird aus Moodle gelesen …' : standFehlerText || '';
+    if (standLaedt) return 'Stand ' + uhrText(standDaten.um) + ' · wird neu gelesen …';
+    if (standDaten.alt || standFehlerText) return '⚠ Letzter Stand von ' + uhrText(standDaten.um) + ' – ' + (standFehlerText || 'der Stadtplan ist gerade nicht erreichbar.');
+    return 'Stand ' + uhrText(standDaten.um);
+  };
+  function standZeileFuellen() {
+    const z = seite.querySelector('.stand-zeile'); if (!z) return;
+    z.querySelector('.stand-um').textContent = standZeileText(); z.querySelector('.stand-neu').disabled = standLaedt || !kd();
+    z.classList.toggle('warn', !standLaedt && !!standDaten && (standDaten.alt || !!standFehlerText));
+  }
+  // Alle 30 s: die Zeiten an den Fotos weiterzählen; neu lesen nur, solange „heute“ an ist, der Reiter offen ist und das Gerät benutzt wird – höchstens alle 5 Minuten.
+  // Nicht von selbst auf einem unbenutzten Gerät, damit die Moodle-Anmeldung dort wie gewohnt abläuft (wie beim Abgleich, siehe moodleStart).
+  function standTakt() {
+    if (document.visibilityState !== 'visible' || modus !== 'stand' || !standHeuteAn()) return;
+    heuteAuffrischen(); standZeileFuellen();
+    const jetzt = Date.now();
+    if (!standLaedt && navigator.onLine !== false && jetzt - beruehrtUm < STAND_BENUTZT_MS && jetzt - Math.max(standDaten.um, standVersuchUm) >= STAND_NEU_MS) standNeuLesen();
+  }
+  setInterval(standTakt, 30000);
+  document.addEventListener('pointerdown', () => { beruehrtUm = Date.now(); }, { passive: true, capture: true });
+  // Aktueller Auftrag eines Schülers – nur aus einem Stand von heute (ein älterer gemerkter Stand könnte überholt sein)
+  const auftragAus = new Set(); // Schüler, bei denen das Mitmerken in dieser Sitzung abgewählt ist
+  const auftragVon = (s) => {
+    const sd = standDaten && standDaten.mitAuftrag && s && s.mid ? standDaten.get(Number(s.mid)) : null;
+    return sd && sd.auftrag && istHeute(standDaten.um) ? String(sd.auftrag).replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  };
+  function auftragFuellen(al, s) {
+    const a = auftragVon(s); al.hidden = !a; al.textContent = ''; if (!a) return;
+    const c = document.createElement('input'); c.type = 'checkbox'; c.className = 'auftrag-merken'; c.checked = !auftragAus.has(s.id);
+    c.addEventListener('change', () => { if (c.checked) auftragAus.delete(s.id); else auftragAus.add(s.id); });
+    const t = document.createElement('span'); t.textContent = 'arbeitet an „' + a + '“ – beim Bewerten mitmerken';
+    al.title = 'Aus dem Bearbeitungsstand (Stand ' + uhrText(standDaten.um) + '). Angehakt: Der Auftrag wird bei den nächsten Tipps und Bemerkungen mitgemerkt und steht in der Rückmeldung („bei „' + a + '““).';
+    al.append(c, t);
   }
   // Heatmap am Foto (Wunsch 27.11.2026 ~14:40, im Hauptchat als N108: „… zeige die Bearbeitungsstände dann beim Bild im Sitzplan wie eine Heatmap an. … am weitesten
   // … grün, … am weitesten zurück … rot. … zwischendrin … Gelb.“; Aufteilung 19:48 „Aufteilen“ = die Heatmap baut die Klassen-App): im Reiter „Bearbeitungsstand“
@@ -883,10 +1020,32 @@
       const az = ansichtKnoepfe(s); if (az) seite.insertBefore(az, standBox);
       if (!s.mid) { const p = document.createElement('p'); p.className = 'leise'; p.textContent = 'Ohne Moodle-Konto gibt es keinen Bearbeitungsstand (von Hand angelegt).'; seite.insertBefore(p, standBox); }
     }
+    // Stand .50: Zeile „Stand 10:42 · Neu lesen“ und – sobald der Stadtplan die Zeiten liefert – der Schalter „heute“
+    const zl = document.createElement('div'); zl.className = 'zeile stand-zeile';
+    zl.innerHTML = '<span class="leise stand-um"></span><button type="button" class="stand-neu" title="Den Bearbeitungsstand der Klasse noch einmal aus Moodle lesen">↻ Neu lesen</button>';
+    zl.querySelector('button').addEventListener('click', standNeuLesen);
+    seite.insertBefore(zl, standBox);
+    if (standDaten && standDaten.mitZeit) {
+      const hl = document.createElement('label'); hl.className = 'schalter stand-heute';
+      hl.title = 'An jedem Foto steht, wann der Schüler heute zuletzt eine Aufgabe geschafft hat. Die App liest den Stand dann alle 5 Minuten neu, solange du sie benutzt.';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.id = 'standHeute'; c.checked = standHeute;
+      c.addEventListener('change', () => {
+        standHeute = c.checked; try { localStorage.setItem(STAND_HEUTE_KEY, standHeute ? '1' : '0'); } catch (e) { /* gilt dann bis zum Schließen */ }
+        if (standHeute && Date.now() - standDaten.um >= STAND_NEU_MS) standNeuLesen();
+        zeichne();
+      });
+      hl.append(c, ' heute: wann zuletzt eine Aufgabe geschafft');
+      seite.insertBefore(hl, standBox);
+      if (standHeute && !notenZeigen()) {
+        const p = document.createElement('p'); p.className = 'leise stand-heute-hinweis';
+        p.textContent = 'Die Zeiten stehen an den Fotos, sobald oben „Noten zeigen“ an ist – am Beamer bleiben sie so verborgen.';
+        seite.insertBefore(p, standBox);
+      }
+    }
     const lg = document.createElement('div'); lg.className = 'heat-legende';
     lg.innerHTML = '<span>Farbe am Foto im Vergleich zur Klasse:</span><span>zurück</span><i></i><span>vorn</span>';
     seite.insertBefore(lg, standBox);
-    standRahmenFuer(d); standJetzt();
+    standRahmenFuer(d); standJetzt(); standZeileFuellen();
   }
 
   // ---------- Schüleransicht (Wunsch 27.11.2026 ~14:36: „… eine Funktion hinzu, dass ich in die Schüleransicht gehen kann. Es gibt ja bei den
@@ -924,7 +1083,9 @@
   });
 
   function eintragen(e) {
-    const p = kd().protokoll; (p[gewaehlt] = p[gewaehlt] || []).push(Object.assign({ zeit: Date.now() }, e));
+    // Stand .50 (Vorschlag 12): der aktuelle Auftrag aus dem Bearbeitungsstand wird mitgemerkt, solange das Häkchen an der Auftragszeile gesetzt ist
+    const s = finde(gewaehlt), a = s && !auftragAus.has(s.id) ? auftragVon(s) : '';
+    const p = kd().protokoll; (p[gewaehlt] = p[gewaehlt] || []).push(Object.assign({ zeit: Date.now() }, e, a ? { auftrag: a } : {}));
     zeichne();
     const k = document.querySelector('.karte[data-id="' + gewaehlt + '"]'); if (k) k.classList.add('blitz');
   }
@@ -1458,6 +1619,13 @@
 
   // ---------- Export nach Moodle ----------
   const sichtbar = (e) => !!(e.text && e.sichtbar); // Bemerkung mit Häkchen „für den Schüler sichtbar“ (Stand .48) – nur sie kommt in die Rückmeldung
+  // Tipps eines Kriteriums, nach Auftrag gebündelt (Stand .50, Vorschlag 12): „++ + bei „Nur 230 Volt?“, o bei „Hält die Leiter?““. Tipps ohne gemerkten Auftrag stehen
+  // wie bisher ohne Zusatz – eine Rückmeldung ganz ohne Aufträge sieht genau so aus wie bis Stand .49.
+  const werteMitAuftrag = (l) => {
+    const gruppen = new Map();
+    for (const e of l) { const a = e.auftrag || ''; if (!gruppen.has(a)) gruppen.set(a, []); gruppen.get(a).push(ZEIG(e.w)); }
+    return [...gruppen].map(([a, w]) => w.join(' ') + (a ? ' bei „' + a + '“' : '')).join(', ');
+  };
   const exportZeilen = () => {
     const zr = $('zeitraum').value, datum = new Date().toLocaleDateString('de-DE');
     return schueler().map((s) => {
@@ -1465,10 +1633,10 @@
       // Kopf wie die Zeile im Notenkurs (Noten in Moodle Nr. 35, Stand .49): „Arbeiten im Unterricht, 1. Halbjahr 2026/27, Stand …“ – bis .48 „Projektkompetenz, …“
       const teile = [AIU + ', ' + zeitraumName(zr) + ', Stand ' + datum + (nv.note === null ? '' : ': Note ' + komma(nv.note))];
       for (const k of st.kriterien) {
-        const w = eintraege(s.id, zr).filter((e) => e.k === k.id && e.w).map((e) => ZEIG(e.w));
-        if (w.length) teile.push(k.name + ': ' + w.join(' ') + ' (Ø ' + komma(nv.je[k.id].m) + (nv.je[k.id].tage > 1 ? ' aus ' + nv.je[k.id].tage + ' Tagen' : '') + ')');
+        const w = eintraege(s.id, zr).filter((e) => e.k === k.id && e.w);
+        if (w.length) teile.push(k.name + ': ' + werteMitAuftrag(w) + ' (Ø ' + komma(nv.je[k.id].m) + (nv.je[k.id].tage > 1 ? ' aus ' + nv.je[k.id].tage + ' Tagen' : '') + ')');
       }
-      const bem = eintraege(s.id, zr).filter(sichtbar).map((e) => new Date(e.zeit).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + ' ' + e.text);
+      const bem = eintraege(s.id, zr).filter(sichtbar).map((e) => new Date(e.zeit).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) + (e.auftrag ? ' (bei „' + e.auftrag + '“)' : '') + ' ' + e.text);
       if (bem.length) teile.push('Bemerkungen: ' + bem.join('; '));
       return { s, note: nv.note, punkte: nv.note === null ? '' : punkte(nv.note), feedback: teile.join('\n') };
     }).filter(Boolean).sort((a, b) => a.s.name.localeCompare(b.s.name, 'de'));
@@ -2169,6 +2337,7 @@
     localStorage.setItem(OFFLINE_KEY, '1'); MO.geraetFehlt.clear(); await vollstaendigMerken(false);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     await kopieMerken();
+    if (standDaten && !standDaten.alt) standMerken(standDaten.klasse, { perlen: standDaten.perlen, schueler: [...standDaten.values()] }, standDaten.um); // den schon gelesenen Bearbeitungsstand gleich mit (Stand .50)
     for (const [id, daten] of fotos) if (istBild(daten) && MO.fotoVer.has(id)) await geraet(id, (o) => o.schreib('fotos', id, { v: MO.fotoVer.get(id), daten }));
     MO.listeFehlt = true; offlineZeigen(); moodleSpeichern(); // lädt auch die Originalfotos, unabhängig vom Programm
     try { await programmSpeichern(); } catch (e) { MO.swFehler = (e && e.message) || 'Fehler'; }
@@ -2515,6 +2684,9 @@
     document.addEventListener('pointerup', () => { if (!MO.timer && Date.now() - MO.geprueft > 300000) moodleSpeichern(); }, { passive: true });
     // Hat ein neueres Programm die Seite übernommen, läuft hier noch das alte → „Neue Fassung – jetzt laden“ im Streifen (bis Stand .47 ein Link unten rechts)
     if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { MO.neueFassung = MO.neueFassung || 'neu'; streifenZeigen(); });
+    // Stand .50 (Vorschlag 11): den Bearbeitungsstand der offenen Klasse schon jetzt im Hintergrund holen – nach dem eigenen Abgleich, damit er ihm nicht in die Quere kommt
+    setTimeout(standVorladen, 1500);
+    window.addEventListener('online', () => { const d = kd(); if (standFrei && d) standRahmenFuer(d, true); });
   }
 
   // Klasse aus einem Moodle-Kurs übernehmen (nur bewertbare Teilnehmer, wahlweise eine Gruppe)
@@ -2809,6 +2981,7 @@
     }
     if (!st.klassen[st.klasse]) st.klasse = klassenSortiert()[0] || null;
     zeichne();
+    if (new URLSearchParams(location.search).get('stadtplan')) setTimeout(standVorladen, 300); // außerhalb Moodle nur zum Testen (siehe standAdresse)
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {});
   }
@@ -2817,6 +2990,10 @@
       eingaben: IN_MOODLE ? offeneZahl().n : 0, offenSeit: MO.offenSeit, neueFassung: MO.neueFassung }), fehlzeitenUebernehmen, fehlzeiten: (klasse, id) => fehlzeiten(id, st.klassen[klasse]),
     fassungPruefen: () => { MO.fassungUm = 0; return fassungPruefen(); }, // für Prüfskripte: sonst höchstens einmal je Stunde
     notenZiel: () => mdZiel, eigeneNummer: () => MO.uid, // für Prüfskripte (Stand .49)
+    // für Prüfskripte (Stand .50): Lage des Bearbeitungsstands (nur Zahlen), der 30-s-Takt von Hand, „benutzt vor … ms“ und das Alter des Stands verstellen
+    standLage: () => ({ klasse: standKlasse, da: !!standDaten, alt: !!(standDaten && standDaten.alt), um: standDaten ? standDaten.um : 0, anzahl: standDaten ? standDaten.size : 0, mitZeit: !!(standDaten && standDaten.mitZeit),
+      mitAuftrag: !!(standDaten && standDaten.mitAuftrag), laedt: standLaedt, fehler: standFehlerText, heute: standHeute, rahmen: !!standRahmen, frei: standFrei }),
+    standTakt, standNeuLesen, standStellen: (o) => { if (o && 'beruehrtVor' in o) beruehrtUm = Date.now() - o.beruehrtVor; if (o && 'standVor' in o && standDaten) { standDaten.um = Date.now() - o.standVor; standVersuchUm = 0; } },
     zuschnitt: () => ({ zoom: foto.zoom, ox: foto.ox, oy: foto.oy, angefasst: !!foto.angefasst, format: CH / C, aus: AUS_B + '×' + AUS_H, bild: !!foto.img }) };
   start();
 })();

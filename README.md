@@ -8,6 +8,9 @@ Sitzplan je Klasse und Schnellbewertung der Projektkompetenz im Unterricht, geda
 - Teilnehmerliste als CSV aus Moodle einlesen, Ergebnis als CSV für „Bewertungen → Import“ in Moodle ausgeben.
   Die Fassung, die als Datei in Moodle liegt, trägt die Noten auch direkt ein – nur in den Notenkurs der Klasse, Zeile „Arbeiten im Unterricht“
   des gewählten Halbjahres – und liest jede Note danach aus Moodle zurück.
+- Nur in der Moodle-Fassung: Der Reiter „Bearbeitungsstand“ zeigt je Schüler den Stand aus dem Stadtplan von SHK City. Die App holt ihn schon beim Öffnen im
+  Hintergrund; mit dem Schalter „heute“ steht an jedem Foto, wann zuletzt eine Aufgabe geschafft wurde (nur mit „Noten zeigen“, am Beamer verborgen).
+  Beim Bewerten merkt die App den aktuellen Auftrag des Schülers mit; in der Rückmeldung steht dann „bei „<Auftrag>““.
 
 ## Datenschutz
 

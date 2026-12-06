@@ -481,3 +481,24 @@ body.stand .heat-legende { display: flex; flex-wrap: wrap; align-items: center; 
 /* Sicherungen zurückholen */
 .zurueck-liste { display: grid; gap: 8px; }
 .zurueck-liste button { width: 100%; text-align: left; min-height: 44px; }
+
+/* Stand .50 (Analyse 05.12.2026, Vorschläge 11 und 12, Ja des Lehrers 21:37) */
+/* Schalter „heute“ im Reiter „Bearbeitungsstand“: am unteren Rand des Fotos steht, wann zuletzt eine Aufgabe geschafft wurde. Nur mit „Noten zeigen“ (am Beamer verborgen).
+   grün = in der letzten halben Stunde, orange = länger nichts, grau = heute noch nichts / wartet / fertig. Feste Farben mit weißer Schrift (auch im dunklen Modus lesbar). */
+.st-heute { display: none; }
+body.stand.noten-zeigen .karte .st-heute { display: block; position: absolute; left: 0; right: 0; bottom: calc(100% * 4 / 34); z-index: 2; padding: 1px 3px; text-align: center;
+  font-size: clamp(8px, 9.5cqw, 15px); font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff;
+  background: rgba(70, 78, 92, .88); pointer-events: none; }
+body.stand.noten-zeigen .karte .st-heute.h-frisch { background: rgba(26, 127, 55, .92); }
+body.stand.noten-zeigen .karte .st-heute.h-lang { background: rgba(190, 84, 4, .94); }
+body.stand.noten-zeigen .karte .st-heute.alt { opacity: .62; font-style: italic; }
+.stand-zeile { align-items: center; font-size: 13px; }
+.stand-zeile .stand-um { flex: 1 1 150px; }
+.stand-zeile.warn .stand-um { color: var(--w4); font-weight: 600; }
+.stand-zeile .stand-neu { flex: none; min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.stand-heute { font-size: 14px; font-weight: 600; }
+.stand-heute-hinweis { margin: -4px 0 0; font-size: 12px; }
+/* Aktueller Auftrag beim Bewerten (Vorschlag 12) */
+.auftrag-zeile { font-size: 13px; color: var(--leise); align-items: flex-start; }
+.auftrag-zeile input { flex: none; }
+.bei-auftrag { color: var(--leise); font-size: 12px; }
