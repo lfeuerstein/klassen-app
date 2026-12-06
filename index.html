@@ -101,6 +101,7 @@
     <button data-aktion="kopfAlle">Alle Fotos dieser Klasse: Kopf automatisch einpassen …</button>
     <button data-aktion="klassen">Klassen und Schüler verwalten …</button>
     <button data-aktion="kriterien">Kriterien der Projektkompetenz …</button>
+    <button data-aktion="wochen">📅 Bewertungen nach Wochen (Kalender der Klasse) …</button>
     <label class="schalter"><input type="checkbox" id="nurVorname"> Auf den Karten nur den Vornamen zeigen (doppelte Vornamen rot)</label>
     <label class="schalter nur-moodle"><input type="checkbox" id="offlineAn"> Auf diesem Gerät auch ohne Internet nutzen (Daten und Fotos bleiben hier gespeichert; Ausschalten löscht sie hier)</label>
     <div id="offlineInfo" class="leise nur-moodle" hidden></div>
@@ -302,6 +303,22 @@
     <div id="tageListe" class="tage-liste"></div>
   </div>
   <div class="df"><button id="tageHeute">Heute</button><button data-zu class="haupt">Schließen</button></div>
+</dialog>
+
+<!-- Wochenkalender der Klasse (Stand .52, Wunsch 06.12.2026: „… eine Art Kalender …, wo man eben die Einzelwochen anklicken kann, um zu sehen, was waren da die Einträge
+     in dieser Woche für diese Klasse.“): Monate des Halbjahres mit ihren Wochen, darunter die Einträge der gewählten Woche; Name antippen = Schüler in „Bewerten“ -->
+<dialog id="wochenDlg">
+  <div class="dk"><h3>Bewertungen nach Wochen – <span id="wkKlasse"></span></h3></div>
+  <div class="di">
+    <div class="zeile wk-kopf">
+      <span class="wk-hj"><button type="button" id="wkZurueck" aria-label="Voriges Halbjahr" title="Voriges Halbjahr">‹</button><b id="wkHj"></b><button type="button" id="wkVor" aria-label="Nächstes Halbjahr" title="Nächstes Halbjahr">›</button></span>
+      <span class="wk-art"><button type="button" data-art="tage" class="an">nach Tagen</button><button type="button" data-art="schueler">nach Schülern</button></span>
+      <label class="schalter"><input type="checkbox" id="wkWerte"> Werte zeigen</label>
+    </div>
+    <div id="wkKalender" class="wk-kalender"></div>
+    <div id="wkWoche" class="wk-woche"></div>
+  </div>
+  <div class="df"><button type="button" id="wkHeute" class="links">Diese Woche</button><button data-zu class="haupt">Schließen</button></div>
 </dialog>
 
 <!-- Moodle-Fassung: Schüleransicht (Wunsch 27.11.2026) – in welchem Kurs die Bewertungen so gezeigt werden, wie der Schüler sie sieht -->

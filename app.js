@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-06.51';
+  const STAND = '2026-12-06.52';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -709,7 +709,9 @@
     anwLeiste.classList.toggle('mit-auswahl', !!s);
     if (modus === 'stand') { zeichneStandSeite(s); return; }
     if (modus === 'anwesenheit') { zeichneAnwSeite(s); return; }
-    if (!s) { seite.insertAdjacentHTML('afterbegin', '<div class="leer">' + (kd() ? 'Ein Gesicht antippen,<br>um schnell zu bewerten.' : '') + '</div>'); return; }
+    if (!s) { // Stand .52: von hier aus auch der Wochenkalender der Klasse
+      seite.insertAdjacentHTML('afterbegin', '<div class="leer">' + (kd() ? 'Ein Gesicht antippen,<br>um schnell zu bewerten.<br><button type="button" data-aktion="wochen" class="wk-oeffnen">📅 Bewertungen nach Wochen …</button>' : '') + '</div>'); return;
+    }
     const nv = noteVon(s.id, 'hj');
     const kopf = document.createElement('div'); kopf.className = 'kopf';
     const b = bildEl(s);
@@ -805,13 +807,21 @@
     const en = document.createElement('button'); en.className = 'gefahr entfernen'; en.textContent = 'Aus der Klasse entfernen …';
     en.title = s.name + ' samt Bewertungen, Anwesenheit und Foto aus der Klasse nehmen'; en.addEventListener('click', () => schuelerEntfernen(s));
     z2.append(rk, en); seite.append(z2);
+    // Zeitleiste (Stand .52): je Woche des Halbjahres eine Säule; darunter das Protokoll dieses Halbjahres bzw. der angetippten Woche, nach Tagen gegliedert
+    const zlD = zeitleisteDaten(s); seite.append(zeitleiste(s, zlD));
     const pr = document.createElement('div'); pr.className = 'protokoll';
-    const l = (kd().protokoll[s.id] || []).slice().reverse();
-    if (!l.length) pr.innerHTML = '<span class="leise">Protokoll: noch keine Einträge.</span>';
+    if (zlD.woche) pr.append(zeitleisteWocheKopf(zlD));
+    const l = zlD.liste;
+    if (!l.length) pr.insertAdjacentHTML('beforeend', '<span class="leise">' + (zlD.woche ? 'In dieser Woche keine Einträge.' : (kd().protokoll[s.id] || []).length ? 'In diesem Halbjahr noch keine Einträge.' : 'Protokoll: noch keine Einträge.') + '</span>');
+    let vorTag = '';
     for (const e of l) {
+      if (tag(e.zeit) !== vorTag) {
+        vorTag = tag(e.zeit); const h = document.createElement('div'); h.className = 'p-tag';
+        h.textContent = new Date(e.zeit).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }); pr.append(h);
+      }
       const d = document.createElement('div');
       const zeit = document.createElement('span'); zeit.className = 'zeit';
-      zeit.textContent = new Date(e.zeit).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      zeit.textContent = uhrzeit(new Date(e.zeit));
       const inh = document.createElement('span');
       if (e.w) { const m = document.createElement('span'); m.className = 'marke'; m.style.background = WFARBE[e.w]; m.textContent = ZEIG(e.w); inh.append(m, ' ' + ((st.kriterien.find((k) => k.id === e.k) || {}).name || '(Kriterium entfernt)') + (e.text ? ' – ' + e.text : '')); }
       else inh.textContent = (e.abw ? '⦸ ' : '✎ ') + e.text;
@@ -828,6 +838,208 @@
     }
     seite.append(pr);
   }
+
+  // ---------- Zeitleiste je Schüler und Wochenkalender je Klasse (Stand .52, Wunsch 06.12.2026 ~12:55: „Bei den Bewertungen macht da zu jedem Schüler eine Timeline,
+  // wo man immer sieht, wann er wie bewertet wurde. und auch, dass man eine Art Kalender hat, wo man eben die Einzelwochen anklicken kann, um zu sehen, was waren da
+  // die Einträge in dieser Woche für diese Klasse.“) ----------
+  // Nur Ansicht: liest kd().protokoll, ändert keine Daten. Eine Woche beginnt am Montag; die Nummer ist die Kalenderwoche wie im Schulkalender (ISO).
+  // Halbjahre wie bei den Noten (hjSchl): 1. August bis 31. Januar und 1. Februar bis 31. Juli.
+  const MONATE = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+  const MONATE_LANG = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const plusTage = (t, n) => { const d = new Date(t); d.setDate(d.getDate() + n); return d.getTime(); }; // Kalendertage – auch über die Zeitumstellung hinweg richtig
+  const montag = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+  const kwVon = (w) => { const d = new Date(plusTage(montag(w), 3)), j4 = new Date(d.getFullYear(), 0, 4); return 1 + Math.round((d - montag(j4)) / 864e5 / 7); };
+  const hjGrenzen = (n) => { const j = Math.floor(n / 2); return n % 2 ? [new Date(j + 1, 1, 1).getTime(), new Date(j + 1, 7, 1).getTime()] : [new Date(j, 7, 1).getTime(), new Date(j + 1, 1, 1).getTime()]; };
+  // Montage der Wochen eines Halbjahres; bisJetzt: im laufenden Halbjahr nur bis zur aktuellen Woche
+  const hjWochen = (n, bisJetzt) => {
+    const [a, e] = hjGrenzen(n), bis = bisJetzt ? Math.min(e, plusTage(montag(Date.now()), 7)) : e, l = [];
+    for (let w = montag(a); w < bis; w = plusTage(w, 7)) l.push(w);
+    return l;
+  };
+  // Monat einer Woche: der ihres Donnerstags (ISO), die erste Woche des Halbjahres zählt zu dessen erstem Monat
+  const wochenMonat = (w, n) => new Date(Math.max(plusTage(w, 3), hjGrenzen(n)[0])).getMonth();
+  const tagMonat = (t) => new Date(t).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  const wocheText = (w) => tagMonat(w) + '–' + tagMonat(plusTage(w, 6));
+  const kritName = (id) => (st.kriterien.find((k) => k.id === id) || {}).name || '(Kriterium entfernt)';
+  const eintragZahl = (n) => n + (n === 1 ? ' Eintrag' : ' Einträge');
+  // frühestes Halbjahr mit Einträgen (für ‹), höchstens das laufende
+  const erstesHj = (listen) => { let m = hjSchl(Date.now()); for (const l of listen) for (const e of l || []) m = Math.min(m, hjSchl(e.zeit)); return m; };
+
+  // Zeitleiste des gewählten Schülers. Ansicht nur in dieser Sitzung; wechselt der Schüler, steht sie wieder auf dem laufenden Halbjahr ohne Woche.
+  let zl = { sid: null, hj: null, woche: null };
+  function zeitleisteDaten(s) {
+    if (zl.sid !== s.id) zl = { sid: s.id, hj: null, woche: null };
+    const alle = kd().protokoll[s.id] || [], n = zl.hj === null ? hjSchl(Date.now()) : zl.hj;
+    const imHj = alle.filter((e) => hjSchl(e.zeit) === n);
+    const wochen = hjWochen(n, true), je = new Map(wochen.map((w) => [w, []]));
+    for (const e of imHj) { const w = montag(e.zeit); if (je.has(w)) je.get(w).push(e); }
+    if (zl.woche && !je.has(zl.woche)) zl.woche = null;
+    const liste = (zl.woche ? je.get(zl.woche) : imHj).slice().sort((a, b) => b.zeit - a.zeit); // neueste oben (auch wenn ein anderes Gerät später zusammengeführt hat)
+    return { s, n, alle, imHj, wochen, je, woche: zl.woche, liste };
+  }
+  function zeitleiste(s, z) {
+    const box = document.createElement('div'); box.className = 'zl';
+    const kopf = document.createElement('div'); kopf.className = 'zl-kopf';
+    const jetztHj = hjSchl(Date.now()), hjWahl = (d) => { zl.hj = z.n + d === jetztHj ? null : z.n + d; zl.woche = null; zeichneSeite(); };
+    const zur = document.createElement('button'); zur.type = 'button'; zur.className = 'zl-pfeil'; zur.textContent = '‹'; zur.title = 'Voriges Halbjahr'; zur.setAttribute('aria-label', zur.title);
+    zur.disabled = z.n <= erstesHj([z.alle]); zur.addEventListener('click', () => hjWahl(-1));
+    const vor = document.createElement('button'); vor.type = 'button'; vor.className = 'zl-pfeil'; vor.textContent = '›'; vor.title = 'Nächstes Halbjahr'; vor.setAttribute('aria-label', vor.title);
+    vor.disabled = z.n >= jetztHj; vor.addEventListener('click', () => hjWahl(1));
+    const t = document.createElement('b'); t.className = 'zl-titel'; t.textContent = 'Zeitleiste · ' + hjName(z.n);
+    const tage = new Set(z.imHj.map((e) => tag(e.zeit))).size;
+    const zahl = document.createElement('span'); zahl.className = 'leise zl-zahl'; zahl.textContent = z.imHj.length ? eintragZahl(z.imHj.length) + ' an ' + tage + (tage === 1 ? ' Tag' : ' Tagen') : 'noch nichts';
+    kopf.append(zur, t, vor, zahl); box.append(kopf);
+    const gitter = document.createElement('div'); gitter.className = 'zl-gitter';
+    const spalten = 'repeat(' + z.wochen.length + ', minmax(9px, 1fr))'; // 27 Wochen eines ganzen Halbjahres passen so in die Seitenspalte (mit 11 px: 349 statt 318 px)
+    const wl = document.createElement('div'); wl.className = 'zl-wochen'; wl.style.gridTemplateColumns = spalten;
+    const ml = document.createElement('div'); ml.className = 'zl-monate'; ml.style.gridTemplateColumns = spalten;
+    const jetztW = montag(Date.now()); let vorM = -1;
+    z.wochen.forEach((w, i) => {
+      const es = z.je.get(w).slice().sort((a, b) => a.zeit - b.zeit), b = document.createElement('button'); b.type = 'button'; b.dataset.woche = String(w);
+      b.className = 'zl-w' + (w === jetztW ? ' jetzt' : '') + (w === z.woche ? ' an' : '') + (es.length ? '' : ' leer');
+      b.title = 'KW ' + kwVon(w) + ' (' + wocheText(w) + '): ' + (es.length ? eintragZahl(es.length) : 'keine Einträge'); b.setAttribute('aria-label', b.title);
+      const sa = document.createElement('span'); sa.className = 'zl-saeule';
+      for (const e of es) { const k = document.createElement('i'); if (e.w) k.style.background = WFARBE[e.w]; else k.className = 'zl-b'; sa.append(k); } // ohne Wertung (Bemerkung): nur Rahmen
+      b.append(sa);
+      b.addEventListener('click', () => { zl.woche = zl.woche === w ? null : w; zeichneSeite(); });
+      wl.append(b);
+      const m = wochenMonat(w, z.n);
+      if (m !== vorM) { vorM = m; const mt = document.createElement('span'); mt.textContent = MONATE[m]; mt.style.gridRow = '1'; mt.style.gridColumn = (i + 1) + ' / span ' + Math.min(3, z.wochen.length - i);
+        if (z.wochen.length - i < 3) mt.style.justifySelf = 'end'; // am rechten Rand nach links ausrichten, sonst ragt „Dez“ über die Spalte hinaus
+        ml.append(mt); }
+    });
+    gitter.append(wl, ml); box.append(gitter);
+    if (!z.woche) { // eine Zeile (auf dem iPad quer liegt die Zeitleiste ohnehin unter den Wertungsknöpfen)
+      const h = document.createElement('div'); h.className = 'leise zl-hinweis'; h.textContent = 'Je Säule eine Woche · antippen = nur diese Woche';
+      h.title = 'Jede Säule ist eine Woche, jedes Kästchen ein Eintrag in der Farbe der Wertung (Bemerkung ohne Wertung: nur Rahmen). Antippen zeigt unten nur diese Woche.'; box.append(h);
+    }
+    return box;
+  }
+  function zeitleisteWocheKopf(z) {
+    const k = document.createElement('div'); k.className = 'p-woche';
+    const t = document.createElement('b'); t.textContent = 'KW ' + kwVon(z.woche) + ' · ' + wocheText(z.woche) + ': ' + (z.liste.length ? eintragZahl(z.liste.length) : 'nichts');
+    const x = document.createElement('button'); x.type = 'button'; x.textContent = '✕ ganzes Halbjahr'; x.addEventListener('click', () => { zl.woche = null; zeichneSeite(); });
+    const kl = document.createElement('button'); kl.type = 'button'; kl.textContent = 'Ganze Klasse in dieser Woche …'; kl.addEventListener('click', () => wochenOeffnen(z.woche, z.n));
+    k.append(t, x, kl); return k;
+  }
+
+  // Wochenkalender der Klasse: Monate eines Halbjahres mit ihren Wochen (Zahl der Einträge), darunter die Einträge der gewählten Woche – nach Tagen oder nach Schülern.
+  // Werte und Bemerkungen aller Schüler nur mit „Noten zeigen“ (am Beamer verborgen, wie die Noten); der Haken im Fenster schaltet dieselbe Einstellung.
+  let wk = { hj: null, woche: null, art: 'tage' };
+  const klassenEintraege = (d, n) => { const l = []; for (const s of d.schueler) for (const e of (d.protokoll[s.id] || [])) if (n === undefined || hjSchl(e.zeit) === n) l.push({ s, e }); return l; };
+  // Woche beim Öffnen bzw. Blättern: diese Woche, wenn sie Einträge hat; sonst die letzte Woche mit Einträgen im Halbjahr; sonst die letzte Woche bis heute
+  const wkStandardWoche = (d, n) => {
+    const ws = hjWochen(n, true), l = klassenEintraege(d, n), jetztW = montag(Date.now());
+    if (l.some(({ e }) => montag(e.zeit) === jetztW)) return jetztW;
+    return l.length ? montag(Math.max(...l.map(({ e }) => e.zeit))) : ws[ws.length - 1];
+  };
+  function wochenOeffnen(w, n) {
+    const d = kd(); if (!d) return;
+    if (w) { wk.woche = w; wk.hj = n === undefined ? hjSchl(plusTage(w, 3)) : n; }
+    else { wk.hj = hjSchl(Date.now()); wk.woche = wkStandardWoche(d, wk.hj); }
+    zeichneWochen(); if (!$('wochenDlg').open) $('wochenDlg').showModal();
+    const a = $('wkKalender').querySelector('.an'); if (a) a.scrollIntoView({ block: 'nearest' });
+  }
+  function wkName(s) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'wk-name'; b.textContent = s.name; b.title = s.name + ' in „Bewerten“ öffnen';
+    b.addEventListener('click', () => zuSchueler(s.id)); return b;
+  }
+  function zuSchueler(id) {
+    $('wochenDlg').close();
+    if (modus !== 'bewerten') document.querySelector('.modus button[data-m="bewerten"]').click();
+    gewaehlt = id; zl = { sid: id, hj: wk.hj === hjSchl(Date.now()) ? null : wk.hj, woche: wk.woche }; zeichne();
+  }
+  function wkZeile(s, e, mitName, mitTag) {
+    const r = document.createElement('div'); r.className = 'wk-eintrag';
+    const z = document.createElement('span'); z.className = 'zeit';
+    z.textContent = mitTag ? new Date(e.zeit).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' ' + uhrzeit(new Date(e.zeit)) : uhrzeit(new Date(e.zeit));
+    r.append(z); if (mitName) r.append(wkName(s));
+    const inh = document.createElement('span'); inh.className = 'wk-inhalt';
+    const offen = notenZeigen(), text = e.text ? (offen ? e.text : '…') : '';
+    if (e.w) {
+      const m = document.createElement('span'); m.className = 'marke';
+      if (offen) { m.style.background = WFARBE[e.w]; m.textContent = ZEIG(e.w); } else { m.classList.add('verdeckt'); m.textContent = '•'; }
+      inh.append(m, ' ' + kritName(e.k) + (text ? ' – ' + text : ''));
+    } else inh.textContent = (e.abw ? '⦸ ' : '✎ ') + text;
+    if (e.auftrag) { const ba = document.createElement('span'); ba.className = 'bei-auftrag'; ba.textContent = ' · bei „' + e.auftrag + '“'; inh.append(ba); }
+    if (e.text && e.sichtbar) { const a = document.createElement('span'); a.className = 'fs-marke'; a.textContent = ' 👁'; a.title = 'Diese Bemerkung sieht der Schüler in der Rückmeldung'; inh.append(a); }
+    r.append(inh); return r;
+  }
+  function zeichneWochen() {
+    const d = kd(); if (!d) { $('wochenDlg').close(); return; }
+    const n = wk.hj, jetztHj = hjSchl(Date.now()), jetztW = montag(Date.now());
+    $('wkKlasse').textContent = d.name; $('wkHj').textContent = hjName(n);
+    $('wkZurueck').disabled = n <= erstesHj(d.schueler.map((s) => d.protokoll[s.id])); $('wkVor').disabled = n >= jetztHj;
+    $('wkWerte').checked = notenZeigen();
+    document.querySelectorAll('#wochenDlg .wk-art button').forEach((b) => b.classList.toggle('an', b.dataset.art === wk.art));
+    const l = klassenEintraege(d, n), zahl = new Map();
+    for (const { e } of l) { const w = montag(e.zeit); zahl.set(w, (zahl.get(w) || 0) + 1); }
+    const max = Math.max(1, ...zahl.values());
+    // Kalender: je Monat eine Zeile mit ihren Wochen
+    const kal = $('wkKalender'); kal.innerHTML = '';
+    const monate = new Map();
+    for (const w of hjWochen(n, false)) { const m = wochenMonat(w, n); if (!monate.has(m)) monate.set(m, []); monate.get(m).push(w); }
+    for (const [m, ws] of monate) {
+      const zeile = document.createElement('div'); zeile.className = 'wk-monat';
+      const mn = document.createElement('span'); mn.className = 'wk-mname'; mn.textContent = MONATE_LANG[m]; zeile.append(mn);
+      for (const w of ws) {
+        const c = zahl.get(w) || 0, b = document.createElement('button'); b.type = 'button'; b.dataset.woche = String(w);
+        b.className = 'wk-w s' + (c ? Math.min(3, Math.ceil(c / max * 3)) : 0) + (w === jetztW ? ' jetzt' : '') + (w === wk.woche ? ' an' : '');
+        b.disabled = w > jetztW;
+        b.innerHTML = '<span class="wk-kw"></span><span class="wk-d"></span><span class="wk-n"></span>';
+        b.querySelector('.wk-kw').textContent = 'KW ' + kwVon(w); b.querySelector('.wk-d').textContent = tagMonat(w); b.querySelector('.wk-n').textContent = c ? String(c) : '';
+        b.title = 'KW ' + kwVon(w) + ' (' + wocheText(w) + '): ' + (c ? eintragZahl(c) : 'keine Einträge');
+        b.addEventListener('click', () => { wk.woche = w; zeichneWochen(); });
+        zeile.append(b);
+      }
+      kal.append(zeile);
+    }
+    // Die gewählte Woche
+    const box = $('wkWoche'); box.innerHTML = '';
+    const w = wk.woche; if (!w) return;
+    const es = l.filter(({ e }) => montag(e.zeit) === w).sort((a, b) => a.e.zeit - b.e.zeit);
+    const h = document.createElement('h4'); h.className = 'wk-titel';
+    h.textContent = 'KW ' + kwVon(w) + ' · ' + new Date(w).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' }) + ' bis ' +
+      new Date(plusTage(w, 6)).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+    box.append(h);
+    const mitWert = new Set(es.filter(({ e }) => e.w).map(({ s }) => s.id));
+    const p = document.createElement('p'); p.className = 'wk-summe';
+    p.textContent = es.length ? eintragZahl(es.length) + ' · ' + mitWert.size + ' von ' + d.schueler.length + ' Schülern bewertet' : 'In dieser Woche keine Einträge.';
+    box.append(p);
+    if (!notenZeigen() && es.length) { const v = document.createElement('p'); v.className = 'leise wk-verdeckt'; v.textContent = 'Werte und Bemerkungen sind verborgen (wie die Noten am Beamer). Zum Ansehen oben „Werte zeigen“ anhaken.'; box.append(v); }
+    const ohne = d.schueler.filter((s) => !mitWert.has(s.id)).sort((a, b) => untisName(a).localeCompare(untisName(b), 'de'));
+    if (es.length && ohne.length) {
+      const o = document.createElement('div'); o.className = 'wk-ohne';
+      const ot = document.createElement('span'); ot.className = 'leise'; ot.textContent = 'Ohne Bewertung in dieser Woche (' + ohne.length + '):'; o.append(ot);
+      for (const s of ohne) o.append(wkName(s));
+      box.append(o);
+    }
+    if (wk.art === 'schueler') {
+      const je = new Map(); for (const x of es) { if (!je.has(x.s)) je.set(x.s, []); je.get(x.s).push(x.e); }
+      for (const s of [...je.keys()].sort((a, b) => untisName(a).localeCompare(untisName(b), 'de'))) {
+        const g = document.createElement('div'); g.className = 'wk-gruppe';
+        const gk = document.createElement('div'); gk.className = 'wk-gkopf'; gk.append(wkName(s)); const gz = document.createElement('span'); gz.className = 'leise'; gz.textContent = eintragZahl(je.get(s).length); gk.append(gz);
+        g.append(gk); for (const e of je.get(s)) g.append(wkZeile(s, e, false, true)); box.append(g);
+      }
+    } else {
+      let vorT = '', g = null;
+      for (const { s, e } of es) {
+        if (tag(e.zeit) !== vorT) {
+          vorT = tag(e.zeit); g = document.createElement('div'); g.className = 'wk-gruppe';
+          const gk = document.createElement('div'); gk.className = 'wk-gkopf';
+          const gt = document.createElement('b'); gt.textContent = new Date(e.zeit).toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
+          const gz = document.createElement('span'); gz.className = 'leise'; gz.textContent = eintragZahl(es.filter((x) => tag(x.e.zeit) === vorT).length);
+          gk.append(gt, gz); g.append(gk); box.append(g);
+        }
+        g.append(wkZeile(s, e, true, false));
+      }
+    }
+  }
+  $('wkZurueck').addEventListener('click', () => { wk.hj--; wk.woche = wkStandardWoche(kd(), wk.hj); zeichneWochen(); });
+  $('wkVor').addEventListener('click', () => { wk.hj++; wk.woche = wkStandardWoche(kd(), wk.hj); zeichneWochen(); });
+  $('wkHeute').addEventListener('click', () => { wk.hj = hjSchl(Date.now()); wk.woche = montag(Date.now()); zeichneWochen(); });
+  document.querySelectorAll('#wochenDlg .wk-art button').forEach((b) => b.addEventListener('click', () => { wk.art = b.dataset.art; zeichneWochen(); }));
+  $('wkWerte').addEventListener('change', (e) => { const nz = $('notenZeigen'); if (nz.checked !== e.target.checked) { nz.checked = e.target.checked; nz.dispatchEvent(new Event('change')); } zeichneWochen(); });
 
   // ---------- Bearbeitungsstand (Wunsch 27.11.2026: „… wenn ich den einzelnen Schüler anklicke, dann eben auch den Stand der jeweiligen Perlenkette sehe …
   // noch einen Tab Bearbeitungsstand“ und „… als Perlenkette anzeigen, dass ich sehe, wie viele Perlen insgesamt jetzt bearbeitet sind.“) ----------
@@ -1352,7 +1564,8 @@
     const a = e.target.closest('[data-aktion]'); if (!a) return;
     const offen = a.closest('dialog'); if (offen) offen.close();
     ({ import: importOeffnen, fotos: fotosOeffnen, klassen: klassenOeffnen, kriterien: kriterienOeffnen, sichern: sicherungSpeichern,
-       laden: () => $('sicherungDatei').click(), beispiel: beispielAnlegen, moodleKlasse: mkOeffnen, shkKlasse: shkOeffnen, kopfAlle: kopfAlleEinpassen, zurueckholen: zurueckOeffnen })[a.dataset.aktion]();
+       laden: () => $('sicherungDatei').click(), beispiel: beispielAnlegen, moodleKlasse: mkOeffnen, shkKlasse: shkOeffnen, kopfAlle: kopfAlleEinpassen, zurueckholen: zurueckOeffnen,
+       wochen: () => wochenOeffnen() })[a.dataset.aktion]();
   });
   $('menueKnopf').addEventListener('click', () => { $('nurVorname').checked = !!st.nurVorname; $('menueDlg').showModal(); });
   $('nurVorname').addEventListener('change', (e) => { if (e.target.checked) st.nurVorname = true; else delete st.nurVorname; zeichne(); });
