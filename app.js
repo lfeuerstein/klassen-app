@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-06.52';
+  const STAND = '2026-12-06.53';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -1172,6 +1172,8 @@
     if (sd.zustand === 'unterricht' || sd.zustand === 'wartet') return { art: 'wartet', text: 'wartet' };
     if (sd.zustand === 'unbekannt') return { art: 'wartet', text: 'Stand unklar' };
     const seit = Number(sd.seit) || 0;
+    // Erledigte Aufgaben, aber kein lesbarer Zeitpunkt (der Stadtplan liefert dann seit = null): nicht „heute noch nichts“ behaupten (Hinweis der Zentrale 06.12.)
+    if (!seit && Number(sd.erledigt) > 0) return { art: 'unklar', text: 'Zeit nicht lesbar' };
     if (!seit || tag(seit) !== tag(jetzt)) return { art: 'nichts', text: 'heute noch nichts' };
     const min = Math.max(0, Math.floor((jetzt - seit) / 60000));
     if (min < 1) return { art: 'frisch', text: 'gerade eben' };
@@ -1182,7 +1184,7 @@
   const standVeraltet = () => !!standDaten && (standDaten.alt || Date.now() - standDaten.um > STAND_NEU_MS + 3 * 60000);
   function heuteFuellen(el, sd) {
     const l = heuteLage(sd); el.textContent = l.text; el.className = 'st-heute h-' + l.art + (standVeraltet() ? ' alt' : '');
-    el.title = (sd.seit ? 'Letzte geschaffte Aufgabe: ' + uhrText(Number(sd.seit)) : 'Noch keine Aufgabe geschafft') + ' · Stand ' + uhrText(standDaten.um);
+    el.title = (sd.seit ? 'Letzte geschaffte Aufgabe: ' + uhrText(Number(sd.seit)) : Number(sd.erledigt) > 0 ? 'Zeitpunkt der letzten geschafften Aufgabe nicht lesbar' : 'Noch keine Aufgabe geschafft') + ' · Stand ' + uhrText(standDaten.um);
   }
   function heuteAuffrischen() {
     if (!standHeuteAn()) return;
@@ -1219,7 +1221,9 @@
     const a = auftragVon(s); al.hidden = !a; al.textContent = ''; if (!a) return;
     const c = document.createElement('input'); c.type = 'checkbox'; c.className = 'auftrag-merken'; c.checked = !auftragAus.has(s.id);
     c.addEventListener('change', () => { if (c.checked) auftragAus.delete(s.id); else auftragAus.add(s.id); });
-    const t = document.createElement('span'); t.textContent = 'arbeitet an „' + a + '“ – beim Bewerten mitmerken';
+    // „arbeitet an“ nur, wer gerade daran arbeitet oder hängt; wer wartet, im Unterricht sitzt, fertig ist oder auf die Bewertung wartet, hat den Auftrag nur „aktuell“ (Hinweis der Zentrale 06.12.)
+    const sd = standDaten.get(Number(s.mid)), arbeitet = !sd || !sd.zustand || sd.zustand === 'arbeitet' || sd.zustand === 'haengt';
+    const t = document.createElement('span'); t.textContent = (arbeitet ? 'arbeitet an „' : 'aktueller Auftrag: „') + a + '“ – beim Bewerten mitmerken';
     al.title = 'Aus dem Bearbeitungsstand (Stand ' + uhrText(standDaten.um) + '). Angehakt: Der Auftrag wird bei den nächsten Tipps und Bemerkungen mitgemerkt und steht in der Rückmeldung („bei „' + a + '““).';
     al.append(c, t);
   }
