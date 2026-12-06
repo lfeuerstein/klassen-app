@@ -3,7 +3,7 @@
    Aufbau nach dem vom Lehrer abgenommenen Mockup (21.11.2026). */
 (() => {
   'use strict';
-  const STAND = '2026-12-06.50';
+  const STAND = '2026-12-06.51';
   // Moodle-Fassung: liegt die App als Datei in einem Moodle-Kurs, ist die Adresse …/pluginfile.php/…
   const IN_MOODLE = /\/pluginfile\.php\//.test(location.pathname);
   const WERT = { '++': 1, '+': 2, 'o': 3, '-': 4, '--': 5 };
@@ -561,7 +561,7 @@
     if (gewaehlt && !finde(gewaehlt)) gewaehlt = null;
     document.body.classList.toggle('seite-offen', !!gewaehlt);
     zeichneSeite(); zeichneFuss(); einpassen(); sichern();
-    if (standFrei && modus !== 'stand') standRahmenFuer(d); // Vorladen (Stand .50): nach einem Klassenwechsel den Stand der neuen Klasse im Hintergrund holen
+    if (standFrei && modus !== 'stand') standSpaeter(d); // Vorladen (Stand .50/.51): den Stand der offenen Klasse im Hintergrund holen, sobald sie 8 s offen bleibt
   }
 
   // ---------- Sitzplan in die Höhe einpassen (iPad-Test 27.11.2026) ----------
@@ -853,9 +853,13 @@
   // Eintrag. In der Rückmeldung steht dann zum Beispiel „bei „Nur 230 Volt?““.“
   // Zeiten (seit) und Auftrag (auftrag) rechnet der Stadtplan – die App fragt nur window.__einzel.alle() (eine Rechnung, keine Kopie der Ketten-Regeln). Liefert der Stadtplan
   // die beiden Angaben noch nicht (Fassung vor dem Zettel klassen-app-50-stadtplan-wunsch-an-zentrale-06-12.md), bleiben Schalter und Auftragszeile unsichtbar.
-  const STAND_HEUTE_KEY = 'klassen-app-stand-heute', HEUTE_LANG_MIN = 30, STAND_NEU_MS = 5 * 60000, STAND_BENUTZT_MS = 15 * 60000;
+  // Stand .51: Der echte Stadtplan braucht für eine Klasse lange (gemessen 06.12.2026, nur lesend: M2AH2, 15 Schüler, 131 Aufgaben → 38 s; am 27.11. waren es 17 s).
+  // Deshalb liest die App höchstens alle 10 Minuten neu (in .50: 5) und holt den Stand nach dem Öffnen oder einem Klassenwechsel erst, wenn die Klasse 8 s offen bleibt –
+  // wer nur durch die Klassen blättert, löst nichts aus. Klassen ohne Moodle-Konten werden gar nicht vorgeladen.
+  const STAND_HEUTE_KEY = 'klassen-app-stand-heute', HEUTE_LANG_MIN = 30, STAND_NEU_MS = 10 * 60000, STAND_BENUTZT_MS = 15 * 60000;
   let standHeute = (() => { try { return localStorage.getItem(STAND_HEUTE_KEY) === '1'; } catch (e) { return false; } })(); // Ansicht dieses Geräts, kein Teil der Daten
-  let standFrei = false, standLaedt = false, standFehlerText = '', standFehlerUm = 0, standVersuchUm = 0, beruehrtUm = Date.now();
+  let standFrei = false, standLaedt = false, standFehlerText = '', standFehlerUm = 0, standVersuchUm = 0, beruehrtUm = Date.now(), standWartenMs = 8000, standPlan = null;
+  const standName = (d) => (d.quelle && d.quelle.name) || d.name;
   const standHeuteAn = () => standHeute && !!standDaten && standDaten.mitZeit;
   const istHeute = (t) => !!t && tag(t) === tag(Date.now());
   const uhrText = (t) => (istHeute(t) ? new Date(t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr' : zeitText(t));
@@ -903,7 +907,8 @@
     }, 500);
   }
   function standRahmenFuer(d, sofort) {
-    const kl = (d.quelle && d.quelle.name) || d.name;
+    const kl = standName(d);
+    if (standPlan) { clearTimeout(standPlan.timer); standPlan = null; } // ein geplantes Vorladen ist damit erledigt oder überholt
     // Ein gescheiterter Versuch (kein Netz, Anmeldung abgelaufen) wird wiederholt: im Reiter frühestens nach 30 s, mit „Neu lesen“ sofort – bis Stand .49 blieb es bis zum
     // Klassenwechsel bei „nicht erreichbar“.
     // Im Hintergrund (anderer Reiter) nur, wenn Moodle verbunden ist – sonst liefe bei abgelaufener Anmeldung alle 30 s eine vergebliche Anfrage.
@@ -936,8 +941,18 @@
       standFehlerText = ''; standFehlerUm = 0; standWarten(standKlasse); standZeileFuellen();
     } else { standFehlerUm = standFehlerUm || 1; standRahmenFuer(d, true); standZeileFuellen(); }
   }
-  // Vorladen beim Öffnen der App: einmal je Klasse, im Hintergrund (der Rahmen steht unsichtbar in der Seitenspalte)
-  function standVorladen() { standFrei = true; const d = kd(); if (d) standRahmenFuer(d); }
+  // Vorladen: im Hintergrund (der Rahmen steht unsichtbar in der Seitenspalte), nach dem Öffnen der App und nach einem Klassenwechsel – aber erst, wenn die Klasse
+  // standWartenMs lang offen geblieben ist, und nur für Klassen mit Moodle-Konten. Im Reiter „Bearbeitungsstand“ selbst wird sofort geladen (zeichneStandSeite).
+  function standSpaeter(d) {
+    const kl = standName(d);
+    if (standKlasse === kl && !standFehlerUm) { if (standPlan) { clearTimeout(standPlan.timer); standPlan = null; } return; } // lädt schon oder ist da
+    if (standPlan && standPlan.kl === kl) return; // die Frist läuft schon – weiteres Tippen in derselben Klasse verlängert sie nicht
+    if (standPlan) clearTimeout(standPlan.timer);
+    standPlan = null;
+    if (!d.schueler.some((s) => s.mid)) return;
+    standPlan = { kl, timer: setTimeout(() => { standPlan = null; const jetzt = kd(); if (jetzt && standName(jetzt) === kl && modus !== 'stand') standRahmenFuer(jetzt); }, standWartenMs) };
+  }
+  function standVorladen() { standFrei = true; const d = kd(); if (d) standSpaeter(d); }
   // „vor 5 Min.“ / „seit 40 Min. nichts“ – aus dem letzten Abschluss einer Pflicht-Aufgabe (seit). Wer wartet oder fertig ist, steckt nicht fest.
   function heuteLage(sd, jetzt = Date.now()) {
     if (sd.zustand === 'fertig' || sd.zustand === 'naechster') return { art: 'fertig', text: 'fertig' };
@@ -951,8 +966,8 @@
     if (min < HEUTE_LANG_MIN) return { art: 'frisch', text: 'vor ' + min + ' Min.' };
     return { art: 'lang', text: 'seit ' + (min < 120 ? min + ' Min.' : Math.floor(min / 60) + ' Std.') + ' nichts' };
   }
-  // Ist der Stand selbst älter als zwei Lesepausen, sind die Zeiten nur noch ein Anhalt (blass)
-  const standVeraltet = () => !!standDaten && (standDaten.alt || Date.now() - standDaten.um > 2 * STAND_NEU_MS + 60000);
+  // Ist der Stand selbst älter als eine Lesepause samt Lesedauer, sind die Zeiten nur noch ein Anhalt (blass)
+  const standVeraltet = () => !!standDaten && (standDaten.alt || Date.now() - standDaten.um > STAND_NEU_MS + 3 * 60000);
   function heuteFuellen(el, sd) {
     const l = heuteLage(sd); el.textContent = l.text; el.className = 'st-heute h-' + l.art + (standVeraltet() ? ' alt' : '');
     el.title = (sd.seit ? 'Letzte geschaffte Aufgabe: ' + uhrText(Number(sd.seit)) : 'Noch keine Aufgabe geschafft') + ' · Stand ' + uhrText(standDaten.um);
@@ -972,7 +987,7 @@
     z.querySelector('.stand-um').textContent = standZeileText(); z.querySelector('.stand-neu').disabled = standLaedt || !kd();
     z.classList.toggle('warn', !standLaedt && !!standDaten && (standDaten.alt || !!standFehlerText));
   }
-  // Alle 30 s: die Zeiten an den Fotos weiterzählen; neu lesen nur, solange „heute“ an ist, der Reiter offen ist und das Gerät benutzt wird – höchstens alle 5 Minuten.
+  // Alle 30 s: die Zeiten an den Fotos weiterzählen; neu lesen nur, solange „heute“ an ist, der Reiter offen ist und das Gerät benutzt wird – höchstens alle 10 Minuten.
   // Nicht von selbst auf einem unbenutzten Gerät, damit die Moodle-Anmeldung dort wie gewohnt abläuft (wie beim Abgleich, siehe moodleStart).
   function standTakt() {
     if (document.visibilityState !== 'visible' || modus !== 'stand' || !standHeuteAn()) return;
@@ -1027,7 +1042,7 @@
     seite.insertBefore(zl, standBox);
     if (standDaten && standDaten.mitZeit) {
       const hl = document.createElement('label'); hl.className = 'schalter stand-heute';
-      hl.title = 'An jedem Foto steht, wann der Schüler heute zuletzt eine Aufgabe geschafft hat. Die App liest den Stand dann alle 5 Minuten neu, solange du sie benutzt.';
+      hl.title = 'An jedem Foto steht, wann der Schüler heute zuletzt eine Aufgabe geschafft hat. Die App liest den Stand dann alle 10 Minuten neu, solange du sie benutzt – sofort mit „Neu lesen“.';
       const c = document.createElement('input'); c.type = 'checkbox'; c.id = 'standHeute'; c.checked = standHeute;
       c.addEventListener('change', () => {
         standHeute = c.checked; try { localStorage.setItem(STAND_HEUTE_KEY, standHeute ? '1' : '0'); } catch (e) { /* gilt dann bis zum Schließen */ }
@@ -2993,7 +3008,7 @@
     // für Prüfskripte (Stand .50): Lage des Bearbeitungsstands (nur Zahlen), der 30-s-Takt von Hand, „benutzt vor … ms“ und das Alter des Stands verstellen
     standLage: () => ({ klasse: standKlasse, da: !!standDaten, alt: !!(standDaten && standDaten.alt), um: standDaten ? standDaten.um : 0, anzahl: standDaten ? standDaten.size : 0, mitZeit: !!(standDaten && standDaten.mitZeit),
       mitAuftrag: !!(standDaten && standDaten.mitAuftrag), laedt: standLaedt, fehler: standFehlerText, heute: standHeute, rahmen: !!standRahmen, frei: standFrei }),
-    standTakt, standNeuLesen, standStellen: (o) => { if (o && 'beruehrtVor' in o) beruehrtUm = Date.now() - o.beruehrtVor; if (o && 'standVor' in o && standDaten) { standDaten.um = Date.now() - o.standVor; standVersuchUm = 0; } },
+    standTakt, standNeuLesen, standStellen: (o) => { if (o && 'wartenMs' in o) standWartenMs = o.wartenMs; if (o && 'beruehrtVor' in o) beruehrtUm = Date.now() - o.beruehrtVor; if (o && 'standVor' in o && standDaten) { standDaten.um = Date.now() - o.standVor; standVersuchUm = 0; } },
     zuschnitt: () => ({ zoom: foto.zoom, ox: foto.ox, oy: foto.oy, angefasst: !!foto.angefasst, format: CH / C, aus: AUS_B + '×' + AUS_H, bild: !!foto.img }) };
   start();
 })();
